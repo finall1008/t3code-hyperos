@@ -99,19 +99,26 @@ export function AndroidScreenHeader(props: {
         style={{ paddingTop, paddingBottom }}
       >
         {floating && headerHeight > 0 ? (
-          <NativeThemeHost
-            ignoreSafeAreaKeyboardInsets
+          // Expo UI's Host ignores pointerEvents, so a React Native view keeps the material, which
+          // reaches a third below the bar, from becoming the touch target for the list beneath.
+          <View
+            collapsable={false}
             pointerEvents="none"
             // The material fades out a third below the bar's content.
             style={{ position: "absolute", left: 0, right: 0, top: 0, height: headerHeight * 1.5 }}
           >
-            <HyperTopBarMaterialView
+            <NativeThemeHost
+              ignoreSafeAreaKeyboardInsets
               style={{ width: "100%", height: headerHeight * 1.5 }}
-              progress={scrolled ? 1 : 0}
-              dark={colorScheme === "dark"}
-              contentHeight={headerHeight}
-            />
-          </NativeThemeHost>
+            >
+              <HyperTopBarMaterialView
+                style={{ width: "100%", height: headerHeight * 1.5 }}
+                progress={scrolled ? 1 : 0}
+                dark={colorScheme === "dark"}
+                contentHeight={headerHeight}
+              />
+            </NativeThemeHost>
+          </View>
         ) : null}
         {inFormSheet ? (
           <View
