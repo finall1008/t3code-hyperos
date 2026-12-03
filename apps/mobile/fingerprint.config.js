@@ -14,7 +14,5 @@ if (!majorVersion) {
 
 module.exports = {
   nativeModuleSourceType: "files",
-  extraSources: [
-    { type: "contents", id: "appMajorVersion", contents: majorVersion },
-  ],
+  extraSources: [{ type: "contents", id: "appMajorVersion", contents: majorVersion }],
 };
