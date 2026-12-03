@@ -1,0 +1,42 @@
+name: CI
+
+# This fork ships only the Android app, so CI checks the mobile app and the
+# workspace packages it builds from.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Format
+        run: vp fmt --check
+
+      - name: Lint
+        run: vp lint --report-unused-disable-directives
+
+      - name: Translations
+        run: vp run i18n:check
+
+      - name: Typecheck
+        run: vp run -r --concurrency-limit 4 typecheck
+
+      - name: Test
+        run: vp run -r test

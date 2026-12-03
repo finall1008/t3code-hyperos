@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["expo.modules.t3hyperos.T3HyperOSModule"]
+  }
+}

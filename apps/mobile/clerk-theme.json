@@ -1,0 +1,39 @@
+{
+  "colors": {
+    "primary": "#3482ff",
+    "background": "#f3f3f3",
+    "input": "#ffffff",
+    "danger": "#d6331f",
+    "success": "#059669",
+    "warning": "#a35300",
+    "foreground": "#191919",
+    "mutedForeground": "#676767",
+    "primaryForeground": "#ffffff",
+    "inputForeground": "#191919",
+    "neutral": "#e6e6e6",
+    "border": "#e0e0e0",
+    "ring": "#3482ff",
+    "muted": "#f0f0f0",
+    "shadow": "#000000"
+  },
+  "darkColors": {
+    "primary": "#277af7",
+    "background": "#000000",
+    "input": "#242424",
+    "danger": "#ff6b5e",
+    "success": "#34d399",
+    "warning": "#ffb340",
+    "foreground": "#f2f2f2",
+    "mutedForeground": "#afafaf",
+    "primaryForeground": "#ffffff",
+    "inputForeground": "#f2f2f2",
+    "neutral": "#434343",
+    "border": "#393939",
+    "ring": "#277af7",
+    "muted": "#2d2d2d",
+    "shadow": "#000000"
+  },
+  "design": {
+    "borderRadius": 18
+  }
+}

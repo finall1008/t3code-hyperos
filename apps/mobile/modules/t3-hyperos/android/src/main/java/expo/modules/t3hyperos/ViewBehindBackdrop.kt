@@ -1,0 +1,174 @@
+package expo.modules.t3hyperos
+
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Density
+import com.aritxonly.teak.common.material.LocalTeakBackdrop
+import com.aritxonly.teak.common.material.LocalTeakMaterialSpec
+import com.aritxonly.teak.common.material.TeakMaterialFineTuning
+import com.aritxonly.teak.common.material.TeakMaterialSpec
+import top.yukonga.miuix.kmp.blur.Backdrop
+
+/**
+ * A Miuix [Backdrop] that samples the Android views painted behind [host]: every sibling that
+ * precedes [host], or one of its ancestors, in its parent. React Native draws T3's pages, so
+ * TeakUI's Compose-only `LayerBackdrop` cannot see them; this records their display lists instead.
+ */
+class ViewBehindBackdrop(private val host: View) : Backdrop {
+  override val isCoordinatesDependent: Boolean = true
+
+  // Read while drawing, so a change behind the glass redraws it.
+  private var version by mutableIntStateOf(0)
+  private var recording = false
+  private val location = IntArray(2)
+  private val hostLocation = IntArray(2)
+
+  override fun DrawScope.drawBackdrop(
+    density: Density,
+    coordinates: LayoutCoordinates?,
+    layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    downscaleFactor: Float,
+  ) {
+    @Suppress("UNUSED_EXPRESSION")
+    version
+    // Recording a sibling can reach this glass again through a shared ancestor's display list.
+    if (recording) return
+    // Compose caches its window position until the next layout, so a page pushed in with a
+    // translation animation kept a stale origin and drew the sample offset. Ask the host directly.
+    val inRoot = coordinates?.positionInRoot() ?: return
+    host.getLocationInWindow(hostLocation)
+    val originX = hostLocation[0] + inRoot.x
+    val originY = hostLocation[1] + inRoot.y
+    val scale = if (downscaleFactor > 1f) 1f / downscaleFactor else 1f
+    recording = true
+    try {
+      drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        forEachLayerBehind { view, backgroundOnly ->
+          // A sibling is drawn the way its parent would: at its frame, through its own transform
+          // and alpha. Retained workspace panes hide with opacity 0 and must not show through.
+          if (!backgroundOnly && view.alpha <= 0f) return@forEachLayerBehind
+          val parent = view.parent as? View
+          if (backgroundOnly || parent == null) {
+            view.getLocationInWindow(location)
+          } else {
+            parent.getLocationInWindow(location)
+            location[0] += view.left - parent.scrollX
+            location[1] += view.top - parent.scrollY
+          }
+          val checkpoint = native.save()
+          native.scale(scale, scale)
+          native.translate(location[0] - originX, location[1] - originY)
+          if (!backgroundOnly) {
+            if (!view.matrix.isIdentity) native.concat(view.matrix)
+            if (view.alpha < 1f) {
+              native.saveLayerAlpha(0f, 0f, view.width.toFloat(), view.height.toFloat(), (view.alpha * 255).toInt())
+            }
+          }
+          // The framework applies a view's own scroll and clip around draw(); calling it directly
+          // skips both, which drew a scrolled page at its resting offset.
+          native.clipRect(0, 0, view.width, view.height)
+          if (backgroundOnly) {
+            view.background?.draw(native)
+          } else {
+            native.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
+            view.draw(native)
+          }
+          native.restoreToCount(checkpoint)
+        }
+      }
+    } finally {
+      recording = false
+    }
+  }
+
+  /**
+   * Back to front: each ancestor's own background, then its children that precede the path to
+   * [host]. Stops at the enclosing react-native-screens screen, keeping only that screen's
+   * background, so a page never samples the pages stacked beneath it. Without the backgrounds a
+   * stack page's sample was text on transparency, which the progressive blur smeared.
+   */
+  private fun forEachLayerBehind(action: (view: View, backgroundOnly: Boolean) -> Unit) {
+    val levels = ArrayList<List<Pair<View, Boolean>>>()
+    var child: View = host
+    var parent = child.parent as? ViewGroup
+    while (parent != null && !isScreen(child)) {
+      val index = parent.indexOfChild(child)
+      levels += listOf(parent to true) +
+        (0 until index).map(parent::getChildAt)
+          .filter { it.visibility == View.VISIBLE }
+          .map { it to false }
+      child = parent
+      parent = parent.parent as? ViewGroup
+    }
+    if (parent != null) levels += listOf(child to true)
+    for (level in levels.asReversed()) level.forEach { (view, backgroundOnly) -> action(view, backgroundOnly) }
+  }
+
+  private fun isScreen(view: View) =
+    view.javaClass.name.startsWith("com.swmansion.rnscreens.") &&
+      view.javaClass.simpleName in SCREEN_CLASSES
+
+  private companion object {
+    // react-native-screens' page views (legacy Screen, core StackScreen and TabsScreen).
+    val SCREEN_CLASSES = setOf("Screen", "StackScreen", "TabsScreen")
+  }
+
+  private val preDraw = ViewTreeObserver.OnPreDrawListener {
+    var dirty = false
+    forEachLayerBehind { view, backgroundOnly -> if (!backgroundOnly && view.isDirty) dirty = true }
+    if (dirty) version++
+    true
+  }
+
+  internal fun attach() {
+    host.viewTreeObserver.addOnPreDrawListener(preDraw)
+  }
+
+  internal fun detach() {
+    host.viewTreeObserver.removeOnPreDrawListener(preDraw)
+  }
+}
+
+// bdFun's TeakTheme spec with advanced material on: blur needs RenderEffect shaders (API 33).
+private val HyperGlassSpec = TeakMaterialSpec(
+  enabled = true,
+  blurEnabled = Build.VERSION.SDK_INT >= 33,
+  navigationTintAlpha = 0.72f,
+  fineTuning = TeakMaterialFineTuning.Default.copy(
+    refractionEnabled = true,
+    postRefractionBlurEnabled = true,
+  ),
+)
+
+/** Turns on TeakUI's glass for [content], sampling the React Native views behind this host. */
+@Composable
+fun HyperGlass(content: @Composable () -> Unit) {
+  val view = LocalView.current
+  val backdrop = remember(view) { ViewBehindBackdrop(view) }
+  DisposableEffect(backdrop) {
+    backdrop.attach()
+    onDispose { backdrop.detach() }
+  }
+  CompositionLocalProvider(
+    LocalTeakMaterialSpec provides HyperGlassSpec,
+    LocalTeakBackdrop provides backdrop,
+    content = content,
+  )
+}
