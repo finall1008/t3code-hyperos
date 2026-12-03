@@ -57,6 +57,17 @@ export interface WorkspaceAppBarProps {
   };
 }
 
+const scrollSourceKeys = new WeakMap<Animated.Value, string>();
+let nextScrollSourceKey = 0;
+function scrollSourceKey(value: Animated.Value) {
+  let key = scrollSourceKeys.get(value);
+  if (key === undefined) {
+    key = String(++nextScrollSourceKey);
+    scrollSourceKeys.set(value, key);
+  }
+  return key;
+}
+
 function createWorkspaceAppBarStore() {
   let owner: object | null = null;
   let content: WorkspaceAppBarProps | null = null;
@@ -258,6 +269,13 @@ function WorkspaceAppBarView(
                   style={{ height: ACTION_SIZE }}
                 >
                   <Animated.View
+                    // JS-driven Animated writes opacity past React, so a tab switch that changes the
+                    // scroll source would keep the last tab's opacity. Remount per source instead.
+                    key={
+                      floating && props.titleScrollY
+                        ? scrollSourceKey(props.titleScrollY)
+                        : "static"
+                    }
                     style={[
                       { flex: 1, justifyContent: "center" },
                       floating && props.titleScrollY
