@@ -4,7 +4,7 @@ import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
-import { Platform } from "react-native";
+import { Animated, Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -43,6 +43,10 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
+import {
+  FloatingHeaderScrollContext,
+  ScreenHeaderOverlayContext,
+} from "../../components/ui/ScreenScrollView";
 import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
 
 export function HomeRouteScreen() {
@@ -65,6 +69,8 @@ export function HomeRouteScreen() {
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
+  const headerOverlay = use(ScreenHeaderOverlayContext);
+  const [titleScrollY] = useState(() => new Animated.Value(0));
   const searchQuery =
     Platform.OS === "android" ? primarySidebarSearchQuery : (threadsTab?.query ?? localSearchQuery);
   const setSearchQuery = (query: string) => {
@@ -152,6 +158,9 @@ export function HomeRouteScreen() {
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
 
+  // HyperOS: under the floating workspace bar the brand opens the list as a large title.
+  const largeTitle = Platform.OS === "android" && headerOverlay !== null;
+
   if (layout.usesSplitView && !nativePrimaryColumn) {
     return (
       <WorkspaceListEmptyDetail
@@ -165,32 +174,43 @@ export function HomeRouteScreen() {
   return (
     <AndroidHomeFabLayout onStartNewTask={startNewTask}>
       <>
-        <WorkspaceListHeader
-          accessibilityLabel={gt("T3 Code, Threads")}
-          onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
-          search={{
-            value: searchQuery,
-            onChangeText: setSearchQuery,
-            placeholder: gt("Search", { $context: "search field placeholder" }),
-            accessibilityLabel: gt("Search threads"),
-          }}
-          filter={{
-            customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
-            items: buildHomeListFilterMenuItems(
-              {
-                environments,
-                projects: projectFilterOptions,
-                selectedEnvironmentId,
-                selectedProjectKey,
-                onEnvironmentChange: setSelectedEnvironmentId,
-                onProjectChange: setSelectedProjectKey,
-              },
-              m,
-            ),
-          }}
-        />
+        <FloatingHeaderScrollContext value={largeTitle ? titleScrollY : null}>
+          <WorkspaceListHeader
+            accessibilityLabel={gt("T3 Code, Threads")}
+            onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
+            search={{
+              value: searchQuery,
+              onChangeText: setSearchQuery,
+              placeholder: gt("Search", { $context: "search field placeholder" }),
+              accessibilityLabel: gt("Search threads"),
+            }}
+            filter={{
+              customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
+              items: buildHomeListFilterMenuItems(
+                {
+                  environments,
+                  projects: projectFilterOptions,
+                  selectedEnvironmentId,
+                  selectedProjectKey,
+                  onEnvironmentChange: setSelectedEnvironmentId,
+                  onProjectChange: setSelectedProjectKey,
+                },
+                m,
+              ),
+            }}
+          />
+        </FloatingHeaderScrollContext>
 
         <HomeScreen
+          largeTitle={
+            largeTitle
+              ? {
+                  scrollY: titleScrollY,
+                  accessibilityLabel: gt("T3 Code, Threads"),
+                  onOpenEnvironments: () => openSettings(navigation, "SettingsEnvironments"),
+                }
+              : undefined
+          }
           catalogState={catalogState}
           environments={environments}
           onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}

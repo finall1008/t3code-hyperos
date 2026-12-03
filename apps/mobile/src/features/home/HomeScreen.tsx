@@ -29,6 +29,7 @@ import {
   type ComponentProps,
 } from "react";
 import {
+  Animated,
   Platform,
   ScrollView,
   useWindowDimensions,
@@ -39,6 +40,8 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { NativeScrollViewMarker as ScrollViewMarker } from "../../native/NativeScrollViewMarker";
+import { largeTitleCollapseStyle } from "../../components/ui/ScreenLargeTitle";
+import { WorkspaceBrandTitle } from "../layout/workspace/WorkspaceBrandTitle";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -113,6 +116,12 @@ import { ThreadListFilters } from "./ThreadListFilters";
 import { deriveHomeEmptyState } from "./home-empty-state";
 
 interface HomeScreenProps {
+  /** HyperOS: the brand opens the list as a large title that collapses into the bar. */
+  readonly largeTitle?: {
+    readonly scrollY: Animated.Value;
+    readonly accessibilityLabel: string;
+    readonly onOpenEnvironments: () => void;
+  };
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
   readonly visible: boolean;
   readonly projects: ReadonlyArray<EnvironmentProject>;
@@ -170,6 +179,20 @@ const THREAD_LIST_V2_DRAW_DISTANCE = 1_000;
 
 function HomeTopContentSpacer() {
   return <View className="h-4" />;
+}
+
+function HomeLargeTitle(props: NonNullable<HomeScreenProps["largeTitle"]>) {
+  return (
+    <View className="px-3 pb-3 pt-1">
+      <Animated.View style={largeTitleCollapseStyle(props.scrollY)}>
+        <WorkspaceBrandTitle
+          large
+          accessibilityLabel={props.accessibilityLabel}
+          onOpenEnvironments={props.onOpenEnvironments}
+        />
+      </Animated.View>
+    </View>
+  );
 }
 
 function HomeScrollView(props: ComponentProps<typeof ScrollView>) {
@@ -308,6 +331,7 @@ export function HomeScreen(props: HomeScreenProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the row activation timer on unmount
   useEffect(() => () => clearTimeout(activationTimerRef.current), []);
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    props.largeTitle?.scrollY.setValue(event.nativeEvent.contentOffset.y);
     onFabScroll?.(event);
     headerOverlay?.onScrolledChange(event.nativeEvent.contentOffset.y > 4);
     if (workspace)
@@ -708,7 +732,12 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
-  const listHeader = Platform.OS === "ios" ? undefined : <HomeTopContentSpacer />;
+  const listHeader =
+    Platform.OS === "ios" ? undefined : props.largeTitle ? (
+      <HomeLargeTitle {...props.largeTitle} />
+    ) : (
+      <HomeTopContentSpacer />
+    );
 
   const v2ListHeader = (
     <>

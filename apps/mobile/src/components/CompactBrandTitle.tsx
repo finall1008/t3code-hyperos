@@ -24,12 +24,14 @@ export function CompactBrandTitle(
     readonly accessibilityLabel?: string;
     /** Fills the row and hides the stage badge when the full title does not fit. */
     readonly fit?: boolean;
+    /** Multiplies the brand's size, for a large page title. */
+    readonly size?: number;
   } = {},
 ) {
   const gt = useGT();
   const stageLabel = resolveMobileStageLabel(Constants.expoConfig?.extra?.appVariant);
   const titleOffset = brandTitleOffset();
-  const { scale } = useAndroidControlSizing();
+  const scale = useAndroidControlSizing().scale * (props.size ?? 1);
   const [availableWidth, setAvailableWidth] = useState<number | null>(null);
   // Measured only while the badge shows, so hiding it does not make it look like it fits.
   const [fullWidth, setFullWidth] = useState<number | null>(null);

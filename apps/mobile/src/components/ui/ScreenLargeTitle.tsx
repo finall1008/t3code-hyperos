@@ -23,6 +23,27 @@ export function compactTitleCollapseStyle(scrollY: Animated.Value) {
   };
 }
 
+/** The large title lifts, shrinks and fades as the page scrolls under the bar. */
+export function largeTitleCollapseStyle(scrollY: Animated.Value) {
+  return {
+    opacity: scrollY.interpolate({
+      inputRange: [0, LARGE_TITLE_COLLAPSE_DISTANCE * 0.75],
+      outputRange: [1, 0],
+      extrapolate: "clamp",
+    }),
+    transform: [
+      {
+        scale: scrollY.interpolate({
+          inputRange: [0, LARGE_TITLE_COLLAPSE_DISTANCE],
+          outputRange: [1, 0.82],
+          extrapolate: "clamp",
+        }),
+      },
+    ],
+    transformOrigin: "left bottom",
+  };
+}
+
 /**
  * HyperOS's page title: a large line that opens the content. Scrolling lifts, shrinks and fades
  * it while the bar's compact title fades in (AndroidScreenHeader reads the same offset).
@@ -33,25 +54,7 @@ export function ScreenLargeTitle(props: {
 }) {
   const title = useScaledTextRole("title");
   const size = Math.round((title.fontSize ?? 22) * 1.3);
-  const collapse = props.scrollY
-    ? {
-        opacity: props.scrollY.interpolate({
-          inputRange: [0, LARGE_TITLE_COLLAPSE_DISTANCE * 0.75],
-          outputRange: [1, 0],
-          extrapolate: "clamp",
-        }),
-        transform: [
-          {
-            scale: props.scrollY.interpolate({
-              inputRange: [0, LARGE_TITLE_COLLAPSE_DISTANCE],
-              outputRange: [1, 0.82],
-              extrapolate: "clamp",
-            }),
-          },
-        ],
-        transformOrigin: "left bottom",
-      }
-    : null;
+  const collapse = props.scrollY ? largeTitleCollapseStyle(props.scrollY) : null;
   return (
     <View className="px-3 pb-3 pt-1">
       <Animated.View style={collapse}>

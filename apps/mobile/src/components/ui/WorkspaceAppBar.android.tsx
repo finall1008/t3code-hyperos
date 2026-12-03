@@ -257,14 +257,15 @@ function WorkspaceAppBarView(
                   className="justify-center"
                   style={{ height: ACTION_SIZE }}
                 >
-                  {props.titleContent ?? (
-                    <Animated.View
-                      style={
-                        floating && props.titleScrollY
-                          ? compactTitleCollapseStyle(props.titleScrollY)
-                          : undefined
-                      }
-                    >
+                  <Animated.View
+                    style={[
+                      { flex: 1, justifyContent: "center" },
+                      floating && props.titleScrollY
+                        ? compactTitleCollapseStyle(props.titleScrollY)
+                        : undefined,
+                    ]}
+                  >
+                    {props.titleContent ?? (
                       <AppText
                         textRole="title"
                         numberOfLines={1}
@@ -272,8 +273,8 @@ function WorkspaceAppBarView(
                       >
                         {props.title}
                       </AppText>
-                    </Animated.View>
-                  )}
+                    )}
+                  </Animated.View>
                 </View>
               </RNHostView>
             }
