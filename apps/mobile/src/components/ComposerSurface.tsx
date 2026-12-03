@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { I18nManager, Platform, type ViewStyle } from "react-native";
+import { I18nManager, Platform, View, type ViewStyle } from "react-native";
 import Animated, {
   FadeIn,
   type LayoutAnimationFunction,
@@ -24,6 +24,7 @@ import {
 import type { ScaledTextRole } from "../features/settings/appearance/useScaledTextRole";
 import { MOBILE_TYPOGRAPHY } from "../lib/typography";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
+import { FloatingGlass } from "./ui/FloatingGlass";
 import { GlassSurface } from "./ui/GlassSurface";
 
 const COLLAPSED_EDITOR_DEFAULT_INSET = 6;
@@ -194,12 +195,26 @@ export function ComposerSurface(props: {
   }));
   const layoutTransition = shouldAnimate ? COMPOSER_LAYOUT_TRANSITION : undefined;
 
+  if (Platform.OS === "android") {
+    // The glass's shadow reaches past the pill, so only the content clips to its shape.
+    return (
+      <View>
+        <FloatingGlass cornerRadius={targetBorderRadius} />
+        <View
+          collapsable={false}
+          className={props.tone === "warning" ? "bg-warning" : undefined}
+          style={props.style}
+        >
+          {props.children}
+        </View>
+      </View>
+    );
+  }
+
   // Animate every native frame or glass and content jump to final height inside the clip.
   return (
     <Animated.View
-      className={
-        Platform.OS === "android" ? undefined : "shadow-[0_6px_28px] shadow-adaptive-black-a15-a35"
-      }
+      className="shadow-[0_6px_28px] shadow-adaptive-black-a15-a35"
       layout={layoutTransition}
       style={[
         animatedShapeStyle,

@@ -38,6 +38,17 @@ export const HyperTopBarMaterialView = requireNativeView<HyperTopBarMaterialView
   "HyperTopBarMaterialView",
 );
 
+export type HyperFloatingGlassViewProps = ViewProps & {
+  readonly dark: boolean;
+  readonly cornerRadius: number;
+  readonly shadowInset: number;
+};
+
+export const HyperFloatingGlassView = requireNativeView<HyperFloatingGlassViewProps>(
+  "T3HyperOS",
+  "HyperFloatingGlassView",
+);
+
 export const HyperGlassIconButtonView = requireNativeView<HyperGlassIconButtonViewProps>(
   "T3HyperOS",
   "HyperGlassIconButtonView",

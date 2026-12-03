@@ -41,6 +41,9 @@ import androidx.compose.runtime.remember
 import com.aritxonly.teak.common.material.LocalTeakMaterialSpec
 import com.aritxonly.teak.common.material.TeakGlassIconButton
 import com.aritxonly.teak.common.material.TeakGlassRecipes
+import com.aritxonly.teak.common.material.TeakGlassSurface
+import com.aritxonly.teak.common.navigation.teakFloatingNavigationShadow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -87,6 +90,13 @@ class HyperDialogAction : Record {
   /** "default", "cancel", or "destructive", as React Native's Alert buttons. */
   @Field val style: String = "default"
 }
+
+data class HyperFloatingGlassProps(
+  val dark: Boolean = false,
+  val cornerRadius: Double = 0.0,
+  /** Room around the glass for its shadow; the view is this much larger on every side. */
+  val shadowInset: Double = 0.0,
+) : ComposeProps
 
 data class HyperDialogProps(
   val show: Boolean = false,
@@ -208,6 +218,35 @@ class T3HyperOSModule : Module() {
                     Spacer(Modifier.fillMaxWidth().height(props.contentHeight.dp))
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // The floating tab bar's glass on a rounded rectangle, behind a React Native control such as
+    // the composer. The recipe's lens follows the corner radius instead of the capsule's half height.
+    View<HyperFloatingGlassProps>("HyperFloatingGlassView") {
+      Content { props ->
+        HyperTheme(props.dark) {
+          MaterialTheme(colorScheme = if (props.dark) darkMaterialScheme() else lightMaterialScheme()) {
+            HyperGlass {
+              val material = LocalTeakMaterialSpec.current
+              val radius = props.cornerRadius.dp
+              val recipe = remember(material, radius) {
+                TeakGlassRecipes.floatingNavigation(material.fineTuning).let {
+                  it.copy(geometry = it.geometry.copy(cornerRadius = radius))
+                }
+              }
+              val shape = RoundedCornerShape(radius)
+              Box(
+                Modifier
+                  .fillMaxSize()
+                  .padding(props.shadowInset.dp)
+                  .teakFloatingNavigationShadow(shape = shape, isDark = props.dark),
+              ) {
+                TeakGlassSurface(modifier = Modifier.fillMaxSize(), shape = shape, recipe = recipe) {}
               }
             }
           }
