@@ -249,7 +249,11 @@ class T3WorkspaceNavigationView(
                 )
               },
               selectedKey = selectedTab,
-              onItemSelected = { item -> onTabSelected(mapOf("tab" to item.key)) },
+              initialSelectedKey = remember { departedFloatingTab.also { departedFloatingTab = null } },
+              onItemSelected = { item ->
+                departedFloatingTab = selectedTab
+                onTabSelected(mapOf("tab" to item.key))
+              },
               modifier = Modifier.weight(1f).fillMaxHeight(),
               layout = TeakFloatingTabLayout.Stacked,
               selectedContentColor = Color(selectedColor),
@@ -474,6 +478,10 @@ class T3WorkspaceNavigationView(
     val ICON_SIZE = 24.dp
     val RAIL_SHADOW = 6.dp
     const val DISABLED_ALPHA = 0.4f
+
+    // Settings draws its own bar, so a switch to or from it creates a new one. It starts at the
+    // tab the user left, so the indicator still slides; a bar created any other way does not.
+    var departedFloatingTab: String? = null
 
     // Labels fade in over the second half of the widening, once there is room for them, and
     // fade out over the first half of the narrowing, before the surface clips them.

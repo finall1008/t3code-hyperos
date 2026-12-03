@@ -111,6 +111,8 @@ fun TeakFloatingTabBar(
     selectionVisible: Boolean = true,
     selectedContentColor: Color = Color.Unspecified,
     backdrop: Backdrop? = LocalTeakBackdrop.current,
+    /** Where a newly created bar's indicator starts; it then slides to [selectedKey]. */
+    initialSelectedKey: String? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -120,7 +122,10 @@ fun TeakFloatingTabBar(
     val isDark = themedContentColor.luminance() > 0.5f
     val contentColor = if (isDark) Color.White else Color.Black
     val currentSelectedIndex by androidx.compose.runtime.rememberUpdatedState(selectedIndex)
-    val motion = remember { FloatingTabMotionState(selectedIndex) }
+    val motion = remember {
+        val initialIndex = items.indexOfFirst { it.key == initialSelectedKey }
+        FloatingTabMotionState(if (initialIndex >= 0) initialIndex else selectedIndex)
+    }
     val panelReturnOffset = remember { Animatable(0f) }
     var directPanelDragOffset: Float? by remember { mutableStateOf(null) }
     val motionScope = rememberCoroutineScope()
