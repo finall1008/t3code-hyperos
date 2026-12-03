@@ -311,7 +311,7 @@ class T3HyperOSModule : Module() {
       Content { props ->
         HyperTheme(props.dark) {
           MaterialTheme(colorScheme = if (props.dark) darkMaterialScheme() else lightMaterialScheme()) {
-            HyperGlass {
+            HyperWindowGlass {
               val density = LocalDensity.current
               val anchor = with(density) {
                 Rect(

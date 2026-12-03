@@ -4,6 +4,7 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.ScrollView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import com.aritxonly.teak.common.material.LocalTeakBackdrop
@@ -88,13 +90,29 @@ class ViewBehindBackdrop(private val host: View) : Backdrop {
             view.background?.draw(native)
           } else {
             native.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            view.draw(native)
+            if (view is ScrollView) drawScrollContent(view, native) else view.draw(native)
           }
           native.restoreToCount(checkpoint)
         }
       }
     } finally {
       recording = false
+    }
+  }
+
+  /**
+   * Draws a scroll view's children without the scroll view itself. Android 12+ draws its stretch
+   * overscroll there by stretching whichever node records it, which would stretch this glass.
+   */
+  private fun drawScrollContent(view: ScrollView, canvas: android.graphics.Canvas) {
+    for (index in 0 until view.childCount) {
+      val child = view.getChildAt(index)
+      if (child.visibility != View.VISIBLE) continue
+      val checkpoint = canvas.save()
+      canvas.translate(child.left.toFloat(), child.top.toFloat())
+      if (!child.matrix.isIdentity) canvas.concat(child.matrix)
+      child.draw(canvas)
+      canvas.restoreToCount(checkpoint)
     }
   }
 
@@ -146,6 +164,53 @@ class ViewBehindBackdrop(private val host: View) : Backdrop {
   }
 }
 
+/**
+ * A [Backdrop] for glass in its own window, such as an anchored menu's dialog: samples the
+ * window that [host] lives in, under the glass's position on screen. [ViewBehindBackdrop] would
+ * sample only what precedes the menu's zero-size host, from that host's origin.
+ */
+class WindowBackdrop(private val host: View) : Backdrop {
+  override val isCoordinatesDependent: Boolean = true
+
+  private var version by mutableIntStateOf(0)
+  private val rootLocation = IntArray(2)
+
+  override fun DrawScope.drawBackdrop(
+    density: Density,
+    coordinates: LayoutCoordinates?,
+    layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    downscaleFactor: Float,
+  ) {
+    @Suppress("UNUSED_EXPRESSION")
+    version
+    val onScreen = coordinates?.positionOnScreen() ?: return
+    val root = host.rootView
+    root.getLocationOnScreen(rootLocation)
+    val scale = if (downscaleFactor > 1f) 1f / downscaleFactor else 1f
+    drawIntoCanvas { canvas ->
+      val native = canvas.nativeCanvas
+      val checkpoint = native.save()
+      native.scale(scale, scale)
+      native.translate(rootLocation[0] - onScreen.x, rootLocation[1] - onScreen.y)
+      root.draw(native)
+      native.restoreToCount(checkpoint)
+    }
+  }
+
+  private val preDraw = ViewTreeObserver.OnPreDrawListener {
+    version++
+    true
+  }
+
+  internal fun attach() {
+    host.viewTreeObserver.addOnPreDrawListener(preDraw)
+  }
+
+  internal fun detach() {
+    host.viewTreeObserver.removeOnPreDrawListener(preDraw)
+  }
+}
+
 // bdFun's TeakTheme spec with advanced material on: blur needs RenderEffect shaders (API 33).
 private val HyperGlassSpec = TeakMaterialSpec(
   enabled = true,
@@ -166,6 +231,23 @@ fun HyperGlass(content: @Composable () -> Unit) {
     backdrop.attach()
     onDispose { backdrop.detach() }
   }
+  HyperGlassProvider(backdrop, content)
+}
+
+/** [HyperGlass] for glass that opens in its own window, sampling this host's whole window. */
+@Composable
+fun HyperWindowGlass(content: @Composable () -> Unit) {
+  val view = LocalView.current
+  val backdrop = remember(view) { WindowBackdrop(view) }
+  DisposableEffect(backdrop) {
+    backdrop.attach()
+    onDispose { backdrop.detach() }
+  }
+  HyperGlassProvider(backdrop, content)
+}
+
+@Composable
+private fun HyperGlassProvider(backdrop: Backdrop, content: @Composable () -> Unit) {
   CompositionLocalProvider(
     LocalTeakMaterialSpec provides HyperGlassSpec,
     LocalTeakBackdrop provides backdrop,
