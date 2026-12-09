@@ -15,7 +15,8 @@ export class MobileSecureStorageError extends Schema.TaggedError<MobileSecureSto
   },
 ) {
   override get message(): string {
-    return `Mobile secure storage operation ${this.operation} failed for key ${this.key}.`;
+    const detail = this.cause instanceof Error ? this.cause.message : String(this.cause);
+    return `Mobile secure storage operation ${this.operation} failed for key ${this.key}: ${detail}`;
   }
 }
 

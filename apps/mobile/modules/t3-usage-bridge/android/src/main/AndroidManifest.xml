@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <package android:name="dev.finall.rearcardbridge" />
+  </queries>
+  <application>
+    <provider
+      android:name="expo.modules.t3usagebridge.T3UsageBridgeProvider"
+      android:authorities="${applicationId}.rear_card_provider"
+      android:exported="true" />
+    <service
+      android:name="expo.modules.t3usagebridge.T3UsageBridgeDiscoveryService"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="dev.finall.rearcardbridge.action.DATA_PROVIDER" />
+      </intent-filter>
+      <meta-data
+        android:name="dev.finall.rearcardbridge.provider_authority"
+        android:value="${applicationId}.rear_card_provider" />
+      <meta-data
+        android:name="dev.finall.rearcardbridge.provider_id"
+        android:value="t3code" />
+      <meta-data
+        android:name="dev.finall.rearcardbridge.provider_label"
+        android:value="T3 Code" />
+    </service>
+  </application>
+</manifest>
