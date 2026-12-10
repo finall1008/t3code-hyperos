@@ -336,19 +336,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
             onLayout={measureOverlay}
           >
             <Pressable accessible={false} className="absolute inset-0" onPress={close} />
-            {local === null ? null : !anchor.keyboardWasVisible ? (
-              <MenuPopup
-                // Compose aligns to the trigger's start if it fits; hinge-safe triggers keep menus on their side.
-                anchor={windowHinge ? { ...local, x: left, width: menuWidth } : local}
-                menuWidth={menuWidth}
-                actions={levelActions}
-                title={props.title}
-                parent={parent}
-                onPress={onPressItem}
-                onBack={() => setPath((current) => current.slice(0, -1))}
-                onClose={close}
-              />
-            ) : (
+            {local === null || !anchor.keyboardWasVisible ? null : (
               <View
                 // No entering animation: it freezes this frame before the Compose host reports its size.
                 className="absolute overflow-hidden bg-grouped-card shadow-lg"

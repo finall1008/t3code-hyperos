@@ -58,6 +58,7 @@ export function AndroidScreenHeader(props: {
   readonly title: string;
   readonly titleContent?: ReactNode;
   readonly subtitle?: string | null;
+  readonly subtitleAccent?: boolean;
   readonly actions?: ReadonlyArray<AndroidHeaderAction>;
   readonly leading?: ReactNode;
   readonly trailing?: ReactNode;
@@ -135,7 +136,7 @@ export function AndroidScreenHeader(props: {
                   <IconButton
                     glass
                     glassRevealed={scrolled}
-                    accessibilityLabel={gt("Navigate up")}
+                    accessibilityLabel={gt`Navigate up`}
                     icon="chevron.left"
                     tintColorClassName="accent-header-foreground"
                     onPress={props.onBack}
@@ -193,7 +194,11 @@ export function AndroidScreenHeader(props: {
                 </NativeText>
                 {props.subtitle ? (
                   <NativeText
-                    color={colors["--color-foreground-muted"]}
+                    color={
+                      props.subtitleAccent
+                        ? colors["--color-primary-text"]
+                        : colors["--color-foreground-muted"]
+                    }
                     maxLines={1}
                     overflow="ellipsis"
                     style={subtitleTypography}
@@ -249,7 +254,7 @@ export function AndroidScreenHeader(props: {
                       <IconButton
                         glass
                         glassRevealed={scrolled}
-                        accessibilityLabel={gt("More actions")}
+                        accessibilityLabel={gt`More actions`}
                         icon="ellipsis"
                         tintColorClassName="accent-header-foreground"
                         onPress={open}
@@ -273,7 +278,13 @@ export function AndroidScreenHeader(props: {
               {props.title}
             </Text>
             {props.subtitle ? (
-              <Text textRole="footnote" numberOfLines={1} className="mt-1 text-foreground-muted">
+              <Text
+                textRole="footnote"
+                numberOfLines={1}
+                className={
+                  props.subtitleAccent ? "mt-1 text-primary-text" : "mt-1 text-foreground-muted"
+                }
+              >
                 {props.subtitle}
               </Text>
             ) : null}

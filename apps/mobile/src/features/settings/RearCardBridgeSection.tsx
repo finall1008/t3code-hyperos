@@ -25,17 +25,13 @@ export function RearCardBridgeSection() {
   if (!available) return null;
 
   const description = bridgeInstalled
-    ? gt(
-        "Share subscription usage quotas with Rear Card Bridge on this device. Account emails and credentials are never shared.",
-      )
-    : gt(
-        "Share subscription usage quotas with Rear Card Bridge on this device. Install Rear Card Bridge to show them on the rear screen.",
-      );
+    ? gt`Share subscription usage quotas with Rear Card Bridge on this device. Account emails and credentials are never shared.`
+    : gt`Share subscription usage quotas with Rear Card Bridge on this device. Install Rear Card Bridge to show them on the rear screen.`;
 
   return (
-    <SettingsSection title={gt("Rear Card Bridge")}>
+    <SettingsSection title={gt`Rear Card Bridge`}>
       <SettingsSwitchRow
-        label={gt("Share usage with Rear Card Bridge")}
+        label={gt`Share usage with Rear Card Bridge`}
         subtitle={description}
         value={enabled}
         onValueChange={(next) => {

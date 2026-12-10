@@ -44,7 +44,7 @@ export function ScrollComposeButton(props: {
     <View
       pointerEvents="box-none"
       className={props.className}
-      style={[props.style, { left: 20, height: fabSize }]}
+      style={[{ left: 20 }, props.style, { height: fabSize }]}
     >
       <View
         pointerEvents="none"
@@ -94,7 +94,7 @@ export function ScrollComposeButton(props: {
                     fontWeight: "500",
                   }}
                 >
-                  {gt("New thread")}
+                  {gt`New thread`}
                 </Text>
               </ExtendedFloatingActionButton.Text>
             </ExtendedFloatingActionButton>
@@ -105,7 +105,7 @@ export function ScrollComposeButton(props: {
       <Pressable
         onPress={props.onPress}
         accessibilityRole="button"
-        accessibilityLabel={gt("New thread")}
+        accessibilityLabel={gt`New thread`}
         android_ripple={{ foreground: true }}
         style={{
           position: "absolute",

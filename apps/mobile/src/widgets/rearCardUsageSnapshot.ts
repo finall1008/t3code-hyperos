@@ -12,7 +12,7 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { cursorUsageWindowDetails } from "@t3tools/shared/usageLimitsCopy";
-import { msg } from "gt-react-native";
+import { msg, part, plural } from "gt-react-native";
 
 import { providerColors } from "../features/usage/providerColors";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -128,9 +128,13 @@ function poolDetails(pool: LimitPool, resolve: MessageResolver): readonly string
   if (pool.accounts.length > 1) {
     lines.push(
       resolve(
-        msg("{count, plural, one {{count} account · pooled} other {{count} accounts · pooled}}", {
-          count: pool.accounts.length,
-        }),
+        msg`${plural(
+          { count: pool.accounts.length },
+          {
+            one: part`${{ count: pool.accounts.length }} account · pooled`,
+            other: part`${{ count: pool.accounts.length }} accounts · pooled`,
+          },
+        )}`,
       ),
     );
   }
@@ -141,9 +145,13 @@ function poolDetails(pool: LimitPool, resolve: MessageResolver): readonly string
   if (totalCredits > 0) {
     lines.push(
       resolve(
-        msg("{count, plural, one {{count} reset credit left} other {{count} reset credits left}}", {
-          count: totalCredits,
-        }),
+        msg`${plural(
+          { count: totalCredits },
+          {
+            one: part`${{ count: totalCredits }} reset credit left`,
+            other: part`${{ count: totalCredits }} reset credits left`,
+          },
+        )}`,
       ),
     );
   }

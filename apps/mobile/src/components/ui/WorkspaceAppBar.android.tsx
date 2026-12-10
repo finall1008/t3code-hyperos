@@ -250,7 +250,7 @@ function WorkspaceAppBarView(
           style={{ height, paddingHorizontal: ACTION_END_INSET }}
         >
           <AndroidHeaderIconButton
-            accessibilityLabel={gt("Close search")}
+            accessibilityLabel={gt`Close search`}
             icon="arrow.left"
             onPress={search.onClose}
           />

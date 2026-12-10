@@ -108,14 +108,14 @@ export function Host() {
 
   // TeakUI's Miuix dialog carries every kind: alerts, confirmations, and text prompts.
   if (presented.kind === "alert") {
-    const buttons = presented.request.buttons ?? [{ text: gt("OK") }];
+    const buttons = presented.request.buttons ?? [{ text: gt`OK` }];
     return (
       <HyperDialogPresentation
         key={presented.id}
         title={presented.request.title ?? ""}
         message={presented.request.message ?? undefined}
         actions={buttons.map((button) => ({
-          text: button.text ?? gt("OK"),
+          text: button.text ?? gt`OK`,
           style: button.style ?? "default",
         }))}
         onAction={(index) => {
@@ -141,7 +141,7 @@ export function Host() {
       title={request.title}
       message={request.message ?? undefined}
       actions={[
-        { text: request.cancelText ?? gt("Cancel"), style: "cancel" },
+        { text: request.cancelText ?? gt`Cancel`, style: "cancel" },
         {
           text: request.confirmText,
           style: "destructive" in request && request.destructive ? "destructive" : "default",
