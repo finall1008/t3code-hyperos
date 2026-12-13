@@ -1,6 +1,7 @@
 package expo.modules.t3hyperos
 
 import android.graphics.Canvas
+import android.graphics.RenderNode
 import android.os.Build
 import android.view.SurfaceView
 import android.view.TextureView
@@ -8,7 +9,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.webkit.WebView
+import android.widget.HorizontalScrollView
 import android.widget.ScrollView
+import androidx.core.widget.NestedScrollView
 import java.util.Collections
 import java.util.IdentityHashMap
 import androidx.compose.runtime.Composable
@@ -47,6 +50,7 @@ class ViewBehindBackdrop(private val host: View) : Backdrop {
   private val location = IntArray(2)
   private val hostLocation = IntArray(2)
   private val traversalNodes: MutableSet<View> = Collections.newSetFromMap(IdentityHashMap())
+  private val unsafeNodes: MutableSet<View> = Collections.newSetFromMap(IdentityHashMap())
 
   override fun DrawScope.drawBackdrop(
     density: Density,
@@ -97,14 +101,16 @@ class ViewBehindBackdrop(private val host: View) : Backdrop {
             view.background?.draw(native)
           } else {
             traversalNodes.clear()
-            collectBackdropTraversalNodes(view, traversalNodes)
-            drawViewSafely(view, native, traversalNodes)
+            unsafeNodes.clear()
+            collectBackdropTraversalNodes(view, traversalNodes, unsafeNodes)
+            drawViewSafely(view, native, traversalNodes, unsafeNodes)
           }
           native.restoreToCount(checkpoint)
         }
       }
     } finally {
       traversalNodes.clear()
+      unsafeNodes.clear()
       recording = false
     }
   }
@@ -168,6 +174,7 @@ class WindowBackdrop(private val host: View) : Backdrop {
   private var version by mutableIntStateOf(0)
   private val rootLocation = IntArray(2)
   private val traversalNodes: MutableSet<View> = Collections.newSetFromMap(IdentityHashMap())
+  private val unsafeNodes: MutableSet<View> = Collections.newSetFromMap(IdentityHashMap())
 
   override fun DrawScope.drawBackdrop(
     density: Density,
@@ -188,12 +195,14 @@ class WindowBackdrop(private val host: View) : Backdrop {
         native.scale(scale, scale)
         native.translate(rootLocation[0] - onScreen.x, rootLocation[1] - onScreen.y)
         traversalNodes.clear()
-        collectBackdropTraversalNodes(root, traversalNodes)
-        drawViewSafely(root, native, traversalNodes)
+        unsafeNodes.clear()
+        collectBackdropTraversalNodes(root, traversalNodes, unsafeNodes)
+        drawViewSafely(root, native, traversalNodes, unsafeNodes)
         native.restoreToCount(checkpoint)
       }
     } finally {
       traversalNodes.clear()
+      unsafeNodes.clear()
     }
   }
 
@@ -216,38 +225,78 @@ class WindowBackdrop(private val host: View) : Backdrop {
 private fun isBackdropUnsafeView(view: View): Boolean =
   view is WebView || view is SurfaceView || view is TextureView
 
-private fun collectBackdropTraversalNodes(view: View, out: MutableSet<View>): Boolean {
-  if (view.visibility != View.VISIBLE || view.alpha <= 0f) return false
+private fun isBackdropScrollContainer(view: View): Boolean =
+  view is ScrollView || view is HorizontalScrollView || view is NestedScrollView
+
+// Tracks both ancestors that need custom traversal (scroll containers and unsafe views) and
+// ancestors that actually contain unsafe hardware views.
+private const val BACKDROP_NEEDS_TRAVERSAL = 1
+private const val BACKDROP_HAS_UNSAFE = 2
+
+private fun collectBackdropTraversalNodes(
+  view: View,
+  traversalNodes: MutableSet<View>,
+  unsafeNodes: MutableSet<View>,
+): Int {
+  if (view.visibility != View.VISIBLE || view.alpha <= 0f) return 0
   if (isBackdropUnsafeView(view)) {
-    out.add(view)
-    return true
+    traversalNodes.add(view)
+    unsafeNodes.add(view)
+    return BACKDROP_NEEDS_TRAVERSAL or BACKDROP_HAS_UNSAFE
   }
-  var needsTraversal = view is ScrollView
+  var flags = if (isBackdropScrollContainer(view)) BACKDROP_NEEDS_TRAVERSAL else 0
   if (view is ViewGroup) {
     for (index in 0 until view.childCount) {
-      if (collectBackdropTraversalNodes(view.getChildAt(index), out)) {
-        needsTraversal = true
-      }
+      flags = flags or collectBackdropTraversalNodes(view.getChildAt(index), traversalNodes, unsafeNodes)
     }
   }
-  if (needsTraversal) out.add(view)
-  return needsTraversal
+  if ((flags and BACKDROP_NEEDS_TRAVERSAL) != 0) traversalNodes.add(view)
+  if ((flags and BACKDROP_HAS_UNSAFE) != 0) unsafeNodes.add(view)
+  return flags
 }
 
 /**
- * Draws [view] into a backdrop canvas in [view]'s local frame while skipping [ScrollView] itself
- * (so Android 12+ stretch overscroll never stretches the glass) and skipping hardware-surface
- * views ([WebView], [SurfaceView], [TextureView]) along with off-clip subtrees.
+ * Draws [view] into a backdrop canvas in [view]'s local frame while isolating scroll containers in
+ * their own [RenderNode] (so Android 12+ stretch overscroll stretches the sampled list 1:1 with
+ * the screen without stretching the glass host) and skipping hardware-surface views ([WebView],
+ * [SurfaceView], [TextureView]) along with off-clip subtrees.
  */
-private fun drawViewSafely(view: View, canvas: Canvas, traversalNodes: Set<View>) {
+private fun drawViewSafely(
+  view: View,
+  canvas: Canvas,
+  traversalNodes: Set<View>,
+  unsafeNodes: Set<View>,
+) {
   if (view.visibility != View.VISIBLE || view.alpha <= 0f) return
   if (view.width <= 0 || view.height <= 0) return
   if (isBackdropUnsafeView(view)) {
     view.background?.draw(canvas)
     return
   }
-  val clipsSelf = view is ScrollView || view !is ViewGroup || view.clipChildren
+  val isScroll = isBackdropScrollContainer(view)
+  val clipsSelf = isScroll || view !is ViewGroup || view.clipChildren
   if (clipsSelf && canvas.quickReject(0f, 0f, view.width.toFloat(), view.height.toFloat())) {
+    return
+  }
+  // Safe scroll containers draw into a fresh RenderNode sized to the scroll view itself so
+  // EdgeEffect.draw() applies stretch to the sampled list only and resets cleanly once finished.
+  if (isScroll && view !in unsafeNodes && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated) {
+    val node = RenderNode("HyperGlassScroll")
+    node.setPosition(0, 0, view.width, view.height)
+    node.clipToBounds = true
+    val nodeCanvas = node.beginRecording(view.width, view.height)
+    try {
+      view.clipBounds?.let(nodeCanvas::clipRect)
+      val scrollX = view.scrollX
+      val scrollY = view.scrollY
+      if (scrollX != 0 || scrollY != 0) {
+        nodeCanvas.translate(-scrollX.toFloat(), -scrollY.toFloat())
+      }
+      view.draw(nodeCanvas)
+    } finally {
+      node.endRecording()
+    }
+    canvas.drawRenderNode(node)
     return
   }
   if (view !in traversalNodes) {
@@ -278,7 +327,7 @@ private fun drawViewSafely(view: View, canvas: Canvas, traversalNodes: Set<View>
     val childCheckpoint = canvas.save()
     canvas.translate(child.left.toFloat(), child.top.toFloat())
     if (!child.matrix.isIdentity) canvas.concat(child.matrix)
-    val childClips = child is ScrollView || child !is ViewGroup || child.clipChildren
+    val childClips = isBackdropScrollContainer(child) || child !is ViewGroup || child.clipChildren
     if (childClips && canvas.quickReject(0f, 0f, child.width.toFloat(), child.height.toFloat())) {
       canvas.restoreToCount(childCheckpoint)
       continue
@@ -292,7 +341,7 @@ private fun drawViewSafely(view: View, canvas: Canvas, traversalNodes: Set<View>
         (child.alpha * 255).toInt(),
       )
     }
-    drawViewSafely(child, canvas, traversalNodes)
+    drawViewSafely(child, canvas, traversalNodes, unsafeNodes)
     canvas.restoreToCount(childCheckpoint)
   }
 }
