@@ -10,7 +10,11 @@ import { useSidebarToggle } from "../../features/layout/useSidebarToggle";
 import { useAdaptiveWorkspaceLayout } from "../../features/layout/adaptive-workspace-context";
 import { InspectorCloseContext } from "../../features/layout/inspector-bar-store";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
-import { AndroidHeaderIconButton, AndroidScreenHeader } from "./AndroidScreenHeader.android";
+import {
+  AndroidFloatingBarMaterial,
+  AndroidHeaderIconButton,
+  AndroidScreenHeader,
+} from "./AndroidScreenHeader.android";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { SymbolView } from "./AppSymbol";
 import { AppText } from "./AppText";
@@ -87,6 +91,10 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
   const { search, searchState } = props;
   const inFormSheet = use(RoutedFormSheetContext);
   const contextFloatingScrolled = use(FloatingHeaderScrolledContext);
+  const floatingScrolled = props.floatingScrolled ?? contextFloatingScrolled;
+  const floating = floatingScrolled !== undefined;
+  const scrolled = floatingScrolled === true;
+  const [searchBarHeight, setSearchBarHeight] = useState(0);
   const floatingScrollY = use(FloatingHeaderScrollContext);
   const { height, paddingTop, paddingBottom } = useToolbarLayout(props.sheet || inFormSheet);
   const { themeVariables } = useAppearancePreferences();
@@ -111,6 +119,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
     search && searchState ? (
       <SearchField
         inputRef={searchState.inputRef}
+        glass={floating}
         accessibilityLabel={searchLabel}
         clearAccessibilityLabel={search.clearAccessibilityLabel ?? gt`Clear search`}
         placeholder={
@@ -234,7 +243,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       subtitle={props.subtitle}
       subtitleAccent={props.subtitleAccent}
       inlineTitle={props.inlineTitle}
-      floatingScrolled={props.floatingScrolled ?? contextFloatingScrolled}
+      floatingScrolled={floatingScrolled}
       floatingScrollY={floatingScrollY}
       onBack={props.onClose ? undefined : props.onBack}
       leading={
@@ -304,35 +313,46 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
       {options}
       {searching ? (
         <View
-          className="border-b border-header-border bg-header"
-          // Match Material TopAppBar's 4dp icon inset on sides with an action button; pad bare field sides to 16dp.
+          onLayout={
+            floating ? (event) => setSearchBarHeight(event.nativeEvent.layout.height) : undefined
+          }
+          className={floating ? undefined : "border-b border-header-border bg-header"}
           style={{
             paddingTop,
             paddingBottom,
-            paddingStart: hasLeadingSearchControl ? 4 : 16,
-            paddingEnd: hasTrailingSearchControl ? 4 : 16,
-            borderBottomWidth: props.hideBottomBorder ? 0 : undefined,
+            paddingStart: hasLeadingSearchControl ? (floating ? 8 : 4) : 16,
+            paddingEnd: hasTrailingSearchControl ? (floating ? 8 : 4) : 16,
+            borderBottomWidth: floating || props.hideBottomBorder ? 0 : undefined,
           }}
         >
-          <View className="flex-row items-center gap-1" style={{ height }}>
+          {floating ? (
+            <AndroidFloatingBarMaterial height={searchBarHeight} scrolled={scrolled} />
+          ) : null}
+          <View
+            className={floating ? "flex-row items-center gap-2" : "flex-row items-center gap-1"}
+            style={{ height }}
+          >
             {inline ? (
               props.onClose ? (
                 <ScreenHeaderButton
                   accessibilityLabel={props.closeAccessibilityLabel ?? gt`Close`}
                   icon="xmark"
+                  glassRevealed={floating}
                   onPress={props.onClose}
                 />
               ) : props.onBack ? (
                 <ScreenHeaderButton
                   accessibilityLabel={gt`Navigate up`}
-                  icon="arrow.left"
+                  icon="chevron.left"
+                  glassRevealed={floating}
                   onPress={props.onBack}
                 />
               ) : null
             ) : (
               <ScreenHeaderButton
                 accessibilityLabel={search.closeAccessibilityLabel ?? gt`Close search`}
-                icon="arrow.left"
+                icon="chevron.left"
+                glassRevealed={floating}
                 onPress={closeSearch}
               />
             )}
@@ -342,6 +362,7 @@ function AppBarView(props: AppBarProps & { readonly searchState?: SearchState })
                 accessibilityLabel={props.refresh.accessibilityLabel}
                 disabled={props.refresh.disabled}
                 icon="arrow.clockwise"
+                glassRevealed={floating}
                 onPress={props.refresh.onPress}
               />
             ) : null}

@@ -15,6 +15,8 @@ export type ModelRowProps = {
   readonly favoritesLoaded: boolean;
   readonly onToggleFavorite: () => void;
   readonly showProvider?: boolean;
+  readonly isFirst?: boolean;
+  readonly isLast?: boolean;
 };
 
 type RowSelectionProps = {

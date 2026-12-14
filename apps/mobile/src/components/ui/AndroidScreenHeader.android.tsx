@@ -55,6 +55,36 @@ export function AndroidHeaderIconButton(props: {
 /** Whether the bar's glass buttons show their circle: HyperOS reveals it once content scrolls under. */
 const HeaderGlassRevealedContext = createContext(false);
 
+export function AndroidFloatingBarMaterial(props: {
+  readonly height: number;
+  readonly scrolled: boolean;
+}) {
+  const { colorScheme } = useControlTheme();
+  if (props.height <= 0) return null;
+  // Expo UI's Host ignores pointerEvents, so a React Native view keeps the material, which
+  // reaches a third below the bar, from becoming the touch target for the list beneath.
+  return (
+    <View
+      collapsable={false}
+      pointerEvents="none"
+      // The material fades out a third below the bar's content.
+      style={{ position: "absolute", left: 0, right: 0, top: 0, height: props.height * 1.5 }}
+    >
+      <NativeThemeHost
+        ignoreSafeAreaKeyboardInsets
+        style={{ width: "100%", height: props.height * 1.5 }}
+      >
+        <HyperTopBarMaterialView
+          style={{ width: "100%", height: props.height * 1.5 }}
+          progress={props.scrolled ? 1 : 0}
+          dark={colorScheme === "dark"}
+          contentHeight={props.height}
+        />
+      </NativeThemeHost>
+    </View>
+  );
+}
+
 export function AndroidScreenHeader(props: {
   readonly title: string;
   readonly titleContent?: ReactNode;
@@ -71,7 +101,7 @@ export function AndroidScreenHeader(props: {
   readonly floatingScrollY?: Animated.Value | null;
 }) {
   const gt = useGT();
-  const { colors, colorScheme } = useControlTheme();
+  const { colors } = useControlTheme();
   const titleTypography = { ...useScaledTextRole("title"), fontWeight: "bold" as const };
   const largeTitleSize = Math.round((titleTypography.fontSize ?? 22) * 1.3);
   const subtitleTypography = useScaledTextRole("label");
@@ -100,28 +130,7 @@ export function AndroidScreenHeader(props: {
         className={floating ? undefined : "bg-header"}
         style={{ paddingTop, paddingBottom }}
       >
-        {floating && headerHeight > 0 ? (
-          // Expo UI's Host ignores pointerEvents, so a React Native view keeps the material, which
-          // reaches a third below the bar, from becoming the touch target for the list beneath.
-          <View
-            collapsable={false}
-            pointerEvents="none"
-            // The material fades out a third below the bar's content.
-            style={{ position: "absolute", left: 0, right: 0, top: 0, height: headerHeight * 1.5 }}
-          >
-            <NativeThemeHost
-              ignoreSafeAreaKeyboardInsets
-              style={{ width: "100%", height: headerHeight * 1.5 }}
-            >
-              <HyperTopBarMaterialView
-                style={{ width: "100%", height: headerHeight * 1.5 }}
-                progress={scrolled ? 1 : 0}
-                dark={colorScheme === "dark"}
-                contentHeight={headerHeight}
-              />
-            </NativeThemeHost>
-          </View>
-        ) : null}
+        {floating ? <AndroidFloatingBarMaterial height={headerHeight} scrolled={scrolled} /> : null}
         {inFormSheet ? (
           <View
             pointerEvents="none"

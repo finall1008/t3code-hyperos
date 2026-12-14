@@ -1,11 +1,14 @@
 import { useState, type RefObject } from "react";
 import { Pressable, TextInput, type TextInputInstance, View } from "react-native";
 
+import { cn } from "../../lib/cn";
 import { SymbolView } from "./AppSymbol";
+import { FloatingGlass } from "./FloatingGlass";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 
 export interface SearchFieldProps {
   readonly autoFocus?: boolean;
+  readonly glass?: boolean;
   readonly inputRef: RefObject<TextInputInstance | null>;
   readonly accessibilityLabel: string;
   readonly clearAccessibilityLabel: string;
@@ -19,6 +22,7 @@ export interface SearchFieldProps {
 export function SearchField({
   inputRef,
   autoFocus = true,
+  glass = false,
   accessibilityLabel,
   clearAccessibilityLabel,
   placeholder,
@@ -43,18 +47,25 @@ export function SearchField({
     setField((current) => ({ ...current, text, sent: [...current.sent, text] }));
     onChangeText(text);
   };
+  const pillHeight = glass
+    ? Math.max(42, Math.round(40 * scale))
+    : Math.max(44, Math.round(42 * scale));
   return (
     <View
-      className="min-w-0 flex-1 flex-row items-center rounded-full border border-input-border bg-input"
+      className={cn(
+        "min-w-0 flex-1 flex-row items-center rounded-full",
+        !glass && "bg-grouped-card",
+      )}
       style={{
-        minHeight: Math.max(48, 42 * scale),
-        gap: 7 * scale,
-        paddingHorizontal: 10.5 * scale,
+        minHeight: pillHeight,
+        gap: 8 * scale,
+        paddingHorizontal: 14 * scale,
       }}
     >
+      {glass ? <FloatingGlass cornerRadius={Math.round(pillHeight / 2)} /> : null}
       <SymbolView
         name="magnifyingglass"
-        size={mediumIconSize}
+        size={glass ? Math.round(mediumIconSize * 0.85) : mediumIconSize}
         tintColorClassName="accent-foreground-muted"
       />
       <TextInput
@@ -70,7 +81,7 @@ export function SearchField({
         cursorColorClassName="accent-focus"
         selectionHandleColorClassName="accent-focus"
         className="min-w-0 flex-1 font-sans text-base text-foreground"
-        style={{ minHeight: Math.max(48, 42 * scale), paddingVertical: 7 * scale }}
+        style={{ minHeight: pillHeight, paddingVertical: 6 * scale }}
         value={field.text}
         onChangeText={changeText}
         onSubmitEditing={onSubmit}

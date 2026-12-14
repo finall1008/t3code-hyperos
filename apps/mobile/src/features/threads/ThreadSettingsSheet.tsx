@@ -44,9 +44,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Pressable, ScrollView, View } from "react-native";
+import { Platform, Pressable, ScrollView, View } from "react-native";
 import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
 import { RefreshControl } from "../../components/ui/RefreshControl";
+import { RowPressable } from "../../components/ui/RowPressable";
+import { MOBILE_SHAPE } from "../../lib/designTokens";
 import Animated, {
   FadeIn,
   FadeOut,
@@ -61,7 +63,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { themeColorWithAlpha } from "../../lib/mobileTheme";
-import { withUniwind } from "uniwind";
+import { useResolveClassNames, withUniwind } from "uniwind";
 import { cn } from "../../lib/cn";
 import { useReduceMotionEnabled } from "../../lib/appState";
 import {
@@ -155,15 +157,34 @@ function ProviderHeader(props: {
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
+  const isAndroid = Platform.OS === "android";
   const content = (
     <>
       {props.detail ? (
         <View className="min-w-0 flex-1 py-1">
-          <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
+          <Text
+            textRole={isAndroid ? "footnote" : undefined}
+            className={
+              isAndroid
+                ? "font-t3-bold text-section-title"
+                : "text-sm font-t3-medium text-foreground-muted"
+            }
+          >
+            {props.label}
+          </Text>
           <Text className="text-xs text-foreground-muted">{props.detail}</Text>
         </View>
       ) : (
-        <Text className="text-sm font-t3-medium text-foreground-muted">{props.label}</Text>
+        <Text
+          textRole={isAndroid ? "footnote" : undefined}
+          className={
+            isAndroid
+              ? "font-t3-bold text-section-title"
+              : "text-sm font-t3-medium text-foreground-muted"
+          }
+        >
+          {props.label}
+        </Text>
       )}
       {props.collapsible ? (
         <>
@@ -196,7 +217,11 @@ function ProviderHeader(props: {
         )}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: !props.collapsed }}
-        className="mx-4 mt-1 flex-row items-center gap-2 rounded-xl px-1 pt-2 active:opacity-60"
+        className={
+          isAndroid
+            ? "ml-2 mr-4 mt-1.5 flex-row items-center gap-2 rounded-2xl px-3 pt-2 pb-1 active:opacity-60"
+            : "mx-4 mt-1 flex-row items-center gap-2 rounded-xl px-1 pt-2 active:opacity-60"
+        }
         style={{ minHeight: ROW_MIN_HEIGHT.control }}
         onPress={props.onToggle}
       >
@@ -208,7 +233,11 @@ function ProviderHeader(props: {
   return (
     <View
       accessibilityRole="header"
-      className="mx-4 mt-1 min-h-9 flex-row items-center gap-2 px-1 pt-1"
+      className={
+        isAndroid
+          ? "ml-2 mr-4 mt-1.5 min-h-9 flex-row items-center gap-2 px-3 pt-1.5 pb-1"
+          : "mx-4 mt-1 min-h-9 flex-row items-center gap-2 px-1 pt-1"
+      }
     >
       {content}
     </View>
@@ -228,11 +257,13 @@ function OptionMenu(props: {
   }>;
   readonly isLast?: boolean;
 }) {
+  const isAndroid = Platform.OS === "android";
   return (
     <Menu
       accessible
       accessibilityRole="button"
       accessibilityLabel={[props.label, props.value].filter(Boolean).join(", ")}
+      className={isAndroid ? "active:bg-subtle" : undefined}
       actions={props.choices.map((item) => ({
         id: item.id,
         title: item.label,
@@ -250,8 +281,10 @@ function OptionMenu(props: {
     >
       <View
         className={cn(
-          "min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px]",
-          !props.isLast && "border-b border-border-subtle",
+          isAndroid
+            ? "min-h-14 flex-row items-center gap-2 px-4 py-3.5"
+            : "min-h-[48px] flex-row items-center gap-2 ml-[16px] pr-[14px] py-[10px]",
+          !isAndroid && !props.isLast && "border-b border-border-subtle",
         )}
       >
         <Text className="shrink text-base text-foreground" numberOfLines={1}>
@@ -263,8 +296,8 @@ function OptionMenu(props: {
         </Text>
         <SymbolView
           name={{ ios: "chevron.up.chevron.down", android: "keyboard_arrow_down" }}
-          size={12}
-          tintColorClassName="accent-icon-subtle"
+          size={isAndroid ? 14 : 12}
+          tintColorClassName={isAndroid ? "accent-chevron" : "accent-icon-subtle"}
           type="monochrome"
         />
       </View>
@@ -277,8 +310,15 @@ function SwitchRow(props: {
   readonly value: boolean;
   readonly onValueChange: (value: boolean) => void;
 }) {
+  const isAndroid = Platform.OS === "android";
   return (
-    <View className="ml-4 min-h-[48px] flex-row items-center justify-between gap-2 border-b border-border-subtle pr-3.5 py-2">
+    <View
+      className={cn(
+        isAndroid
+          ? "min-h-14 flex-row items-center justify-between gap-2 px-4 py-3"
+          : "ml-4 min-h-[48px] flex-row items-center justify-between gap-2 border-b border-border-subtle pr-3.5 py-2",
+      )}
+    >
       <Text className="shrink text-base text-foreground" numberOfLines={1}>
         {props.label}
       </Text>
@@ -644,7 +684,13 @@ function useThreadSettingsSession() {
 
 type ThreadSettingsCatalogItem =
   | { readonly kind: "header"; readonly key: string; readonly group?: ProviderGroup }
-  | { readonly kind: "legacy"; readonly key: string; readonly expanded: boolean }
+  | {
+      readonly kind: "legacy";
+      readonly key: string;
+      readonly expanded: boolean;
+      readonly isFirst?: boolean;
+      readonly isLast?: boolean;
+    }
   | {
       readonly kind: "subProvider";
       readonly key: string;
@@ -659,6 +705,8 @@ type ThreadSettingsCatalogItem =
       readonly key: string;
       readonly option: ModelOption;
       readonly showProvider?: boolean;
+      readonly isFirst?: boolean;
+      readonly isLast?: boolean;
     }
   | {
       readonly kind: "notice";
@@ -674,9 +722,28 @@ type ThreadSettingsCatalogItem =
       readonly key: "options";
     };
 
+function isCardCatalogItem(item: ThreadSettingsCatalogItem | undefined): boolean {
+  return item?.kind === "model" || item?.kind === "legacy";
+}
+
+function annotateCatalogCardEdges(
+  items: ReadonlyArray<ThreadSettingsCatalogItem>,
+): ThreadSettingsCatalogItem[] {
+  return items.map((item, index) => {
+    if (item.kind !== "model" && item.kind !== "legacy") return item;
+    return {
+      ...item,
+      isFirst: !isCardCatalogItem(items[index - 1]),
+      isLast: !isCardCatalogItem(items[index + 1]),
+    };
+  });
+}
+
 function ThreadSettingsModelListRow(props: {
   readonly option: ModelOption;
   readonly showProvider?: boolean | undefined;
+  readonly isFirst?: boolean | undefined;
+  readonly isLast?: boolean | undefined;
 }) {
   const session = useThreadSettingsSession();
   const onPress = () => session.pressModel(props.option);
@@ -690,6 +757,8 @@ function ThreadSettingsModelListRow(props: {
       option={props.option}
       showProvider={props.showProvider === true}
       selected={session.isApplied(props.option)}
+      isFirst={props.isFirst}
+      isLast={props.isLast}
     />
   );
 }
@@ -814,7 +883,7 @@ function buildThreadSettingsCatalogItems(
   }
   if (!items.some((item) => item.kind !== "header"))
     return [...items, { kind: "empty", key: "empty" }];
-  return items;
+  return annotateCatalogCardEdges(items);
 }
 
 function ThreadSettingsOptionsItem(props: {
@@ -825,6 +894,7 @@ function ThreadSettingsOptionsItem(props: {
   const m = useMessages();
   const session = useThreadSettingsSession();
   const configs = useAtomValue(environmentServerConfigsAtom);
+  const isAndroid = Platform.OS === "android";
   const selectedProvider = session.environmentId
     ? (configs
         .get(session.environmentId)
@@ -832,20 +902,38 @@ function ThreadSettingsOptionsItem(props: {
     : null;
 
   return (
-    <View className="px-[10px] pt-[10px] pb-[12px]">
+    <View className={isAndroid ? "pl-2 pr-4 pt-2.5 pb-3" : "px-[10px] pt-[10px] pb-[12px]"}>
       <ChatGptSharingStatus provider={selectedProvider} />
-      <View className="mb-1.5 flex-row items-center gap-1.5 pl-1.5">
-        <Text className="text-xs font-t3-semibold text-foreground-muted">
+      <View
+        className={
+          isAndroid
+            ? "mb-2 flex-row items-center gap-1.5 px-3"
+            : "mb-1.5 flex-row items-center gap-1.5 pl-1.5"
+        }
+      >
+        <Text
+          textRole={isAndroid ? "footnote" : undefined}
+          className={
+            isAndroid
+              ? "font-t3-bold text-section-title"
+              : "text-xs font-t3-semibold text-foreground-muted"
+          }
+        >
           <T>Options</T>
         </Text>
         {props.showModel && session.currentModelLabel ? (
-          <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
+          <Text
+            textRole={isAndroid ? "footnote" : undefined}
+            className="shrink text-xs text-foreground-muted"
+            numberOfLines={1}
+          >
             {`· ${session.currentModelLabel}`}
           </Text>
         ) : null}
       </View>
       <Animated.View
-        className="overflow-hidden rounded-2xl bg-grouped-card"
+        className="overflow-hidden border-continuous bg-grouped-card"
+        style={{ borderRadius: isAndroid ? MOBILE_SHAPE.group.android : 16 }}
         layout={THREAD_SETTINGS_OPTIONS_LAYOUT_TRANSITION}
       >
         {session.displayedDescriptors.map((descriptor) => {
@@ -939,9 +1027,15 @@ function ThreadSettingsOptionsItem(props: {
   );
 }
 
-function ModelRail() {
+function ModelRail(props: {
+  readonly topInset: number;
+  readonly bottomInset: number;
+  readonly onSelectRail?: () => void;
+}) {
   const gt = useGT();
   const session = useThreadSettingsSession();
+  const rippleStyle = useResolveClassNames("bg-subtle-strong");
+  const isAndroid = Platform.OS === "android";
   const choices = [
     {
       key: FAVORITES_SECTION_KEY,
@@ -955,10 +1049,15 @@ function ModelRail() {
     })),
   ];
   return (
-    <View className="w-[58px] items-center">
+    <View className={isAndroid ? "w-[62px] items-center pl-1.5" : "w-[58px] items-center"}>
       <ScrollView
         className="w-full flex-1"
-        contentContainerClassName="items-center gap-[4px] pt-[7px] pb-[12px]"
+        contentContainerClassName={isAndroid ? "items-center gap-1.5" : "items-center gap-[4px]"}
+        contentContainerStyle={
+          isAndroid
+            ? { paddingTop: props.topInset + 8, paddingBottom: props.bottomInset + 16 }
+            : { paddingTop: 7, paddingBottom: 12 }
+        }
         contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
@@ -966,6 +1065,63 @@ function ModelRail() {
       >
         {choices.map(({ key, label, model }) => {
           const selected = session.rail === key;
+          const icon = model ? (
+            <View style={{ opacity: selected ? 1 : isAndroid ? 0.65 : 0.72 }}>
+              {model.providerBadge?.showBadge ? (
+                <ProviderInstanceIcon
+                  provider={model.providerDriver}
+                  iconUrl={model.providerIconUrl}
+                  displayName={model.providerLabel}
+                  accentColor={model.providerBadge?.accentColor}
+                  showBadge
+                  surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
+                  size={24}
+                />
+              ) : (
+                <ProviderIcon
+                  provider={model.providerDriver}
+                  iconUrl={model.providerIconUrl}
+                  size={24}
+                />
+              )}
+            </View>
+          ) : (
+            <SymbolView
+              name="star.fill"
+              size={20}
+              tintColorClassName={
+                selected
+                  ? isAndroid
+                    ? "accent-primary-text"
+                    : "accent-foreground"
+                  : "accent-foreground-muted"
+              }
+              type="monochrome"
+            />
+          );
+          if (isAndroid) {
+            return (
+              <RowPressable
+                key={key}
+                accessibilityRole="tab"
+                accessibilityLabel={label}
+                accessibilityState={{ selected }}
+                android_ripple={{ color: rippleStyle.backgroundColor }}
+                className={cn(
+                  "size-[48px] items-center justify-center border-continuous",
+                  selected && "bg-grouped-card",
+                )}
+                style={{ borderRadius: MOBILE_SHAPE.group.android }}
+                onPress={() => {
+                  if (!selected) void Haptics.selectionAsync();
+                  props.onSelectRail?.();
+                  session.selectRail(key);
+                }}
+              >
+                {icon}
+              </RowPressable>
+            );
+          }
           return (
             <Pressable
               key={key}
@@ -973,39 +1129,12 @@ function ModelRail() {
               accessibilityLabel={label}
               accessibilityState={{ selected }}
               className={cn(
-                "size-[46px] items-center justify-center rounded-xl active:opacity-60 android:size-[48px]",
+                "size-[46px] items-center justify-center rounded-xl active:opacity-60",
                 selected && "bg-grouped-card",
               )}
               onPress={() => session.selectRail(key)}
             >
-              {model ? (
-                <View style={{ opacity: selected ? 1 : 0.72 }}>
-                  {model.providerBadge?.showBadge ? (
-                    <ProviderInstanceIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
-                      displayName={model.providerLabel}
-                      accentColor={model.providerBadge?.accentColor}
-                      showBadge
-                      surfaceClassName={selected ? "border-grouped-card" : "border-screen"}
-                      size={24}
-                    />
-                  ) : (
-                    <ProviderIcon
-                      provider={model.providerDriver}
-                      iconUrl={model.providerIconUrl}
-                      size={24}
-                    />
-                  )}
-                </View>
-              ) : (
-                <SymbolView
-                  name="star.fill"
-                  size={20}
-                  tintColorClassName={selected ? "accent-foreground" : "accent-foreground-muted"}
-                  type="monochrome"
-                />
-              )}
+              {icon}
             </Pressable>
           );
         })}
@@ -1036,11 +1165,14 @@ const PickerFade = withUniwind(
 function ThreadSettingsMainContent(props: {
   readonly bottomInset: number;
   readonly topInset: number;
+  readonly onScrolledChange?: (scrolled: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const locale = useLocale();
   const session = useThreadSettingsSession();
+  const rippleStyle = useResolveClassNames("bg-subtle-strong");
+  const isAndroid = Platform.OS === "android";
   const refreshProvidersCommand = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -1111,7 +1243,11 @@ function ThreadSettingsMainContent(props: {
       return (
         <View
           accessibilityRole="header"
-          className="flex-row items-center gap-[6px] px-[14px] pt-[5px] pb-[6px]"
+          className={
+            isAndroid
+              ? "flex-row items-center gap-2 pl-5 pr-6 pt-2 pb-2"
+              : "flex-row items-center gap-[6px] px-[14px] pt-[5px] pb-[6px]"
+          }
         >
           {model ? (
             <ProviderIcon
@@ -1123,11 +1259,19 @@ function ThreadSettingsMainContent(props: {
             <SymbolView
               name="star.fill"
               size={13}
-              tintColorClassName="accent-foreground-muted"
+              tintColorClassName={isAndroid ? "accent-primary-text" : "accent-foreground-muted"}
               type="monochrome"
             />
           )}
-          <Text className="shrink text-xs font-t3-semibold text-foreground-muted" numberOfLines={1}>
+          <Text
+            textRole={isAndroid ? "footnote" : undefined}
+            className={
+              isAndroid
+                ? "shrink font-t3-bold text-section-title"
+                : "shrink text-xs font-t3-semibold text-foreground-muted"
+            }
+            numberOfLines={1}
+          >
             {item.group?.providerLabel ??
               gt({ context: "section heading for favorite models" })`Favorites`}
           </Text>
@@ -1135,11 +1279,40 @@ function ThreadSettingsMainContent(props: {
       );
     }
     if (item.kind === "legacy") {
+      if (isAndroid) {
+        const radius = MOBILE_SHAPE.group.android;
+        return (
+          <View
+            className="ml-2 mr-4 overflow-hidden border-continuous bg-grouped-card"
+            style={{
+              borderTopLeftRadius: item.isFirst ? radius : 0,
+              borderTopRightRadius: item.isFirst ? radius : 0,
+              borderBottomLeftRadius: item.isLast ? radius : 0,
+              borderBottomRightRadius: item.isLast ? radius : 0,
+            }}
+          >
+            <RowPressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: item.expanded }}
+              android_ripple={{ color: rippleStyle.backgroundColor }}
+              unstable_pressDelay={50}
+              className="min-h-[50px] justify-center px-4"
+              onPress={() => session.toggleProvider(item.key)}
+            >
+              <Text className="text-sm font-t3-medium text-primary-text">
+                {item.expanded
+                  ? gt({ context: "collapses the list of older models" })`Show less`
+                  : gt({ context: "expands the list of older models" })`Show more`}
+              </Text>
+            </RowPressable>
+          </View>
+        );
+      }
       return (
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: item.expanded }}
-          className="mx-[8px] mb-[2px] min-h-[46px] justify-center rounded-xl px-[12px] active:opacity-60 android:min-h-[48px]"
+          className="mx-[8px] mb-[2px] min-h-[46px] justify-center rounded-xl px-[12px] active:opacity-60"
           onPress={() => session.toggleProvider(item.key)}
         >
           <Text className="text-[15px] text-foreground-muted">
@@ -1154,12 +1327,45 @@ function ThreadSettingsMainContent(props: {
       return <ThreadSettingsSubProviderListHeader item={item} />;
     }
     if (item.kind === "model") {
-      return <ThreadSettingsModelListRow option={item.option} showProvider={item.showProvider} />;
+      return (
+        <ThreadSettingsModelListRow
+          option={item.option}
+          showProvider={item.showProvider}
+          isFirst={item.isFirst}
+          isLast={item.isLast}
+        />
+      );
     }
     if (item.kind === "notice") {
-      return <Text className="mx-8 mt-2 text-xs text-foreground-muted">{item.text}</Text>;
+      return (
+        <Text
+          className={
+            isAndroid
+              ? "mx-6 mt-2.5 text-xs text-foreground-muted"
+              : "mx-8 mt-2 text-xs text-foreground-muted"
+          }
+        >
+          {item.text}
+        </Text>
+      );
     }
     if (item.kind === "empty") {
+      if (isAndroid) {
+        return (
+          <View
+            className="ml-2 mr-4 overflow-hidden border-continuous bg-grouped-card px-4 py-5"
+            style={{ borderRadius: MOBILE_SHAPE.group.android }}
+          >
+            <Text className="text-sm text-foreground-muted">
+              {searching
+                ? gt`No matching models`
+                : session.rail === FAVORITES_SECTION_KEY
+                  ? gt`No favorite models`
+                  : gt`No available models`}
+            </Text>
+          </View>
+        );
+      }
       return (
         <Text className="p-4 text-[15px] text-foreground-muted">
           {searching
@@ -1178,11 +1384,15 @@ function ThreadSettingsMainContent(props: {
       className="flex-1 flex-row bg-screen"
       style={[
         READABLE_WIDTH_STYLE,
-        { paddingTop: props.topInset, paddingBottom: props.bottomInset },
+        isAndroid ? undefined : { paddingTop: props.topInset, paddingBottom: props.bottomInset },
       ]}
     >
-      <ModelRail />
-      <View className="my-2 w-px bg-foreground/[0.08]" />
+      <ModelRail
+        topInset={props.topInset}
+        bottomInset={props.bottomInset}
+        onSelectRail={() => props.onScrolledChange?.(false)}
+      />
+      {isAndroid ? null : <View className="my-2 w-px bg-foreground/[0.08]" />}
       <View className="flex-1" onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
         <View className="flex-1">
           {
@@ -1192,10 +1402,13 @@ function ThreadSettingsMainContent(props: {
               automaticallyAdjustsScrollIndicatorInsets
               key={searching ? "search" : session.rail}
               className="flex-1"
-              contentContainerStyle={{ paddingTop: 6, paddingBottom: pinsOptions ? 20 : 16 }}
+              contentContainerStyle={{
+                paddingTop: isAndroid ? props.topInset + 6 : 6,
+                paddingBottom: pinsOptions ? 20 : isAndroid ? props.bottomInset + 16 : 16,
+              }}
               contentInsetAdjustmentBehavior="never"
               data={listItems}
-              estimatedItemSize={50}
+              estimatedItemSize={56}
               extraData={animationsReady}
               getItemType={(item) =>
                 item.kind === "model" && item.showProvider ? "favoriteModel" : item.kind
@@ -1208,19 +1421,35 @@ function ThreadSettingsMainContent(props: {
               recycleItems
               refreshControl={
                 session.environmentId ? (
-                  <RefreshControl refreshing={isRefreshingProviders} onRefresh={refreshProviders} />
+                  <RefreshControl
+                    refreshing={isRefreshingProviders}
+                    onRefresh={refreshProviders}
+                    progressViewOffset={isAndroid ? props.topInset : undefined}
+                  />
                 ) : undefined
               }
               onLoad={() => setListLoaded(true)}
+              onScroll={
+                isAndroid
+                  ? (event) => props.onScrolledChange?.(event.nativeEvent.contentOffset.y > 4)
+                  : undefined
+              }
+              scrollEventThrottle={16}
               renderItem={renderCatalogItem}
               showImmediately
               showsVerticalScrollIndicator={false}
             />
           }
-          {props.topInset > 0 ? <PickerFade edge="top" colorClassName="accent-screen" /> : null}
+          {!isAndroid && props.topInset > 0 ? (
+            <PickerFade edge="top" colorClassName="accent-screen" />
+          ) : null}
           {pinsOptions ? <PickerFade edge="bottom" colorClassName="accent-screen" /> : null}
         </View>
-        {pinsOptions ? options : null}
+        {pinsOptions ? (
+          <View style={isAndroid ? { paddingBottom: props.bottomInset } : undefined}>
+            {options}
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -1234,15 +1463,47 @@ function ThreadSettingsModelsScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const overlap = useBarOverlap();
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
   const search: AppBarSearch = {
     value: session.searchQuery,
-    onChangeText: session.setSearchQuery,
+    onChangeText: (query) => {
+      if (query.trim().length > 0 !== session.searchQuery.trim().length > 0) {
+        setScrolled(false);
+      }
+      session.setSearchQuery(query);
+    },
     placeholder: gt`Find a model`,
     clearAccessibilityLabel: gt`Clear model search`,
     mode: "inline",
     compactToolbar: true,
   };
   const searchToolbarInset = useSearchToolbarInset(search);
+  if (Platform.OS === "android") {
+    return (
+      <View collapsable={false} className="flex-1 bg-screen">
+        <ThreadSettingsMainContent
+          topInset={headerHeight}
+          bottomInset={insets.bottom}
+          onScrolledChange={setScrolled}
+        />
+        <View
+          pointerEvents="box-none"
+          style={{ position: "absolute", left: 0, right: 0, top: 0 }}
+          onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
+        >
+          <AppBar
+            title=""
+            onBack={() => navigation.goBack()}
+            search={search}
+            floatingScrolled={scrolled}
+            hideBarWithBottomSearch
+            hideBottomBorder
+          />
+        </View>
+      </View>
+    );
+  }
   return (
     <>
       <AppBar

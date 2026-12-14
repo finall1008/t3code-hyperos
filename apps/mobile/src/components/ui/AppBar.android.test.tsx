@@ -15,6 +15,7 @@ vi.mock("@react-navigation/native", () => ({
   useIsFocused: () => useIsFocusedMock(),
 }));
 vi.mock("./AndroidScreenHeader.android", () => ({
+  AndroidFloatingBarMaterial: () => null,
   AndroidScreenHeader: (props: { readonly title: string }) => <h1>{props.title}</h1>,
 }));
 vi.mock("./WorkspaceAppBar.android", () => ({

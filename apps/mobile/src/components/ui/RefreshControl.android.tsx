@@ -4,6 +4,7 @@ import { RefreshControl as NativeRefreshControl } from "react-native";
 import { View, type RefreshControlProps } from "react-native";
 
 import { BottomSheetContext } from "./BottomSheetContext";
+import { useControlTheme } from "./useControlTheme";
 
 /**
  * A bottom sheet takes the pull at the top, and Material reads the swipe-refresh layout as unable
@@ -11,6 +12,7 @@ import { BottomSheetContext } from "./BottomSheetContext";
  * keeps the layout style the scroll view hands its refresh control.
  */
 export function RefreshControl(props: RefreshControlProps) {
+  const { colors } = useControlTheme();
   if (use(BottomSheetContext)) {
     return (
       <View collapsable={false} style={props.style}>
@@ -18,5 +20,11 @@ export function RefreshControl(props: RefreshControlProps) {
       </View>
     );
   }
-  return <NativeRefreshControl {...props} />;
+  return (
+    <NativeRefreshControl
+      {...props}
+      colors={props.colors ?? [colors["--color-primary-text"]]}
+      progressBackgroundColor={props.progressBackgroundColor ?? colors["--color-grouped-card"]}
+    />
+  );
 }
