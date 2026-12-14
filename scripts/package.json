@@ -12,7 +12,7 @@
     "@t3tools/contracts": "workspace:*",
     "@t3tools/provider-testing": "workspace:*",
     "@t3tools/shared": "workspace:*",
-    "agent-device": "0.21.41",
+    "agent-device": "0.22.0",
     "effect": "catalog:",
     "pngjs": "7.0.0",
     "sharp": "0.35.5"

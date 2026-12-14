@@ -6,12 +6,13 @@ import { msg, useGT } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 import { m } from "../../i18n/messages";
 import { HyperDialogView } from "../../native/HyperOS.android";
-import type { Alert } from "react-native";
+import type { Alert, AlertButton } from "react-native";
 import type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
 
 export type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
 
 type AlertRequest = {
+  readonly choiceList?: boolean;
   readonly title: Parameters<typeof Alert.alert>[0];
   readonly message: Parameters<typeof Alert.alert>[1];
   readonly buttons: Parameters<typeof Alert.alert>[2];
@@ -75,6 +76,19 @@ export function alert(...[title, message, buttons, options]: Parameters<typeof A
   submitRequest({
     kind: "alert",
     request: { title, message, buttons: normalized, options },
+  });
+}
+
+export function choose(title: string, choices: readonly AlertButton[]): void {
+  submitRequest({
+    kind: "alert",
+    request: {
+      title,
+      message: undefined,
+      choiceList: true,
+      buttons: [...choices, { text: m(msg("Cancel")), style: "cancel" }],
+      options: { cancelable: true },
+    },
   });
 }
 

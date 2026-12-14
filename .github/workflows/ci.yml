@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    name: Typecheck, lint and test
+    name: Check and test
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -26,17 +26,12 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
 
-      - name: Format
-        run: vp fmt --check
-
-      - name: Lint
-        run: vp lint --report-unused-disable-directives
-
       - name: Translations
         run: vp run i18n:check
 
-      - name: Typecheck
-        run: vp run -r --concurrency-limit 4 typecheck
+      # Format, lint and type errors in one pass, with the Effect diagnostics.
+      - name: Check
+        run: vpr check
 
       - name: Test
         run: vp run -r test

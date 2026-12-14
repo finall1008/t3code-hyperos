@@ -82,6 +82,11 @@ export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
       {...(overlay
         ? { scrollEventThrottle: props.scrollEventThrottle ?? 16, onScroll: reportScroll }
         : null)}
+      // iOS renders the refresh control as the first child; an empty slot keeps the content
+      // from remounting (and interrupting native animations) when a screen toggles refresh.
+      refreshControl={
+        Platform.OS === "ios" ? (props.refreshControl ?? <></>) : props.refreshControl
+      }
       className={Platform.OS === "ios" && surface ? cn(surface, props.className) : props.className}
       contentInset={
         Platform.OS === "ios" && bottomInset > 0

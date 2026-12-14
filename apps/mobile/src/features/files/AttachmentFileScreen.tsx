@@ -13,6 +13,7 @@ import { View } from "react-native";
 import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
 import { m } from "../../i18n/messages";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { useAttachmentDocument } from "../../lib/attachmentDocument";
 import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { isFileBackedComposerAttachment } from "../../lib/composerImages";
@@ -260,7 +261,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     <View className="flex-1 bg-sheet">
       <AppBar
         inlineTitle
-        title={params.name}
+        title={voiceMessageDuration({ ...params, sizeBytes }) === null ? params.name : gt`Audio`}
         subtitle={subtitle}
         onBack={handleBack}
         menus={[fileMenu]}
