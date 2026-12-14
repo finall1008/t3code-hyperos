@@ -13,16 +13,18 @@ import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { SymbolView } from "./AppSymbol";
 import { HyperGlassIconButtonView } from "../../native/HyperOS.android";
 
-// TeakChromeDefaults' top button: a 40dp circle inside the 48dp touch target.
+// TeakChromeDefaults' top bar: 40dp glass circles with an 8dp gap inside 48dp touch slots.
 const GLASS_BUTTON_SIZE = 40;
-const GLASS_SHADOW_ROOM = 6;
+const GLASS_ITEM_GAP = 8;
+/** Room past the 48dp touch slot so each glass circle keeps an 8dp shadow margin on every side. */
+export const GLASS_BUTTON_SHADOW_OVERFLOW = 4;
 
 export function IconButton(props: IconButtonProps) {
   const { colors, colorScheme } = useControlTheme();
   const { iconSize, buttonSize } = useAndroidControlSizing();
   const variant = props.variant ?? "standard";
-  // Parent Compose slots clip to this view, so the glass shadow needs room inside it.
-  const outerSize = props.glass ? buttonSize + 2 * GLASS_SHADOW_ROOM : buttonSize;
+  const glassSize = Math.max(GLASS_BUTTON_SIZE, buttonSize - GLASS_ITEM_GAP);
+  const glassHostSize = buttonSize + 2 * GLASS_BUTTON_SHADOW_OVERFLOW;
   const Component =
     variant === "standard"
       ? ComposeIconButton
@@ -54,17 +56,31 @@ export function IconButton(props: IconButtonProps) {
       onAccessibilityAction={() => {
         if (!props.disabled) props.onPress?.();
       }}
-      style={{ width: outerSize, height: outerSize }}
+      style={{ width: buttonSize, height: buttonSize }}
     >
-      <View importantForAccessibility="no-hide-descendants">
+      <View
+        collapsable={false}
+        importantForAccessibility="no-hide-descendants"
+        style={
+          props.glass
+            ? {
+                position: "absolute",
+                top: -GLASS_BUTTON_SHADOW_OVERFLOW,
+                left: -GLASS_BUTTON_SHADOW_OVERFLOW,
+                width: glassHostSize,
+                height: glassHostSize,
+              }
+            : undefined
+        }
+      >
         {props.glass ? (
           <NativeThemeHost
             ignoreSafeAreaKeyboardInsets
-            style={{ width: outerSize, height: outerSize }}
+            style={{ width: glassHostSize, height: glassHostSize }}
           >
             <HyperGlassIconButtonView
-              style={{ width: outerSize, height: outerSize }}
-              size={GLASS_BUTTON_SIZE}
+              style={{ width: glassHostSize, height: glassHostSize }}
+              size={glassSize}
               dark={colorScheme === "dark"}
               enabled={!props.disabled}
               revealed={props.glassRevealed ?? true}

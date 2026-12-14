@@ -16,6 +16,7 @@ import { Animated, Pressable, View } from "react-native";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { AndroidHeaderIconButton } from "./AndroidScreenHeader.android";
+import { GLASS_BUTTON_SHADOW_OVERFLOW } from "./IconButton.android";
 import { AppText } from "./AppText";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { NativeThemeHost } from "./NativeThemeHost.android";
@@ -299,7 +300,11 @@ function WorkspaceAppBarView(
             // HyperOS: TeakUI glass buttons, drawn by React Native so they can sample the page.
             actions={
               floating ? (
-                <View collapsable={false} className="flex-row items-center">
+                <View
+                  collapsable={false}
+                  className="flex-row items-center"
+                  style={{ padding: GLASS_BUTTON_SHADOW_OVERFLOW }}
+                >
                   {search ? (
                     <AndroidHeaderIconButton
                       accessibilityLabel={search.accessibilityLabel}

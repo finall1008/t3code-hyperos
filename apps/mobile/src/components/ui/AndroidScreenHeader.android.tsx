@@ -11,6 +11,7 @@ import type { AppSymbolName } from "./AppSymbol";
 import { NativeAppBar } from "./NativeAppBar.android";
 import { NativeThemeHost } from "./NativeThemeHost.android";
 import { IconButton } from "./IconButton";
+import { GLASS_BUTTON_SHADOW_OVERFLOW } from "./IconButton.android";
 import { AndroidAnchoredMenu } from "./AndroidAnchoredMenu.android";
 import { splitAndroidHeaderActions } from "./headerMenu.android";
 import { useScaledTextRole } from "../../features/settings/appearance/useScaledTextRole";
@@ -131,7 +132,11 @@ export function AndroidScreenHeader(props: {
           transparent={floating}
           navigationIcon={
             props.onBack || props.leading ? (
-              <View collapsable={false} className="flex-row items-center">
+              <View
+                collapsable={false}
+                className="flex-row items-center"
+                style={{ padding: GLASS_BUTTON_SHADOW_OVERFLOW }}
+              >
                 {props.onBack ? (
                   <IconButton
                     glass
@@ -211,7 +216,11 @@ export function AndroidScreenHeader(props: {
           }
           actions={
             visibleActions.length > 0 || overflowActions.length > 0 || props.trailing ? (
-              <View collapsable={false} className="flex-row items-center">
+              <View
+                collapsable={false}
+                className="flex-row items-center"
+                style={{ padding: GLASS_BUTTON_SHADOW_OVERFLOW }}
+              >
                 {visibleActions.map((action) =>
                   action.loading ? (
                     <View
