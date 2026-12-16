@@ -13,9 +13,10 @@ interface AndroidAgentNotifications {
   setPinnedThreadPaths?(paths: string[]): void;
   syncPinnedActivity?(scheme: string, data: Record<string, string>): void;
   cancelPinnedActivity?(): void;
+  ensurePinnedForegroundService?(): void;
   addListener?(
-    eventName: "onPinnedThreadsChanged",
-    listener: (event: { readonly paths: ReadonlyArray<string> }) => void,
+    eventName: "onPinnedThreadsChanged" | "onPinnedIslandKeepalive",
+    listener: (event?: { readonly paths?: ReadonlyArray<string> }) => void,
   ): { remove(): void };
 }
 
@@ -83,11 +84,24 @@ export function cancelAndroidPinnedAgentActivity(): void {
   native?.cancelPinnedActivity?.();
 }
 
+export function ensureAndroidPinnedForegroundService(): void {
+  native?.ensurePinnedForegroundService?.();
+}
+
 export function subscribeAndroidPinnedThreadPaths(
   listener: (paths: ReadonlyArray<string>) => void,
 ): () => void {
   const subscription = native?.addListener?.("onPinnedThreadsChanged", (event) => {
     listener(Array.isArray(event?.paths) ? event.paths : []);
+  });
+  return () => {
+    subscription?.remove();
+  };
+}
+
+export function subscribeAndroidPinnedIslandKeepalive(listener: () => void): () => void {
+  const subscription = native?.addListener?.("onPinnedIslandKeepalive", () => {
+    listener();
   });
   return () => {
     subscription?.remove();

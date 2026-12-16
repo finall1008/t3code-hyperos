@@ -4,8 +4,11 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import com.facebook.react.modules.websocket.WebSocketModule
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class T3AgentNotificationsModule : Module() {
   private val pinnedPathsListener: (List<String>) -> Unit = { paths ->
@@ -16,17 +19,28 @@ class T3AgentNotificationsModule : Module() {
     }
   }
 
+  private val keepaliveListener: () -> Unit = {
+    try {
+      sendEvent("onPinnedIslandKeepalive", emptyMap<String, Any>())
+    } catch (_: Throwable) {
+      // Event delivery is best-effort while the JS runtime is detached.
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
 
-    Events("onPinnedThreadsChanged")
+    Events("onPinnedThreadsChanged", "onPinnedIslandKeepalive")
 
     OnCreate {
+      installWebSocketPingInterval()
       AgentNotifications.addPinnedPathsListener(pinnedPathsListener)
+      AgentNotifications.addKeepaliveListener(keepaliveListener)
     }
 
     OnDestroy {
       AgentNotifications.removePinnedPathsListener(pinnedPathsListener)
+      AgentNotifications.removeKeepaliveListener(keepaliveListener)
     }
 
     Function("configure") {
@@ -72,6 +86,10 @@ class T3AgentNotificationsModule : Module() {
       appContext.reactContext?.let { AgentNotifications.cancelPinnedActivity(it) }
     }
 
+    Function("ensurePinnedForegroundService") {
+      appContext.reactContext?.let { AgentNotifications.ensurePinnedForegroundService(it) }
+    }
+
     Function("openLiveUpdateSettings") {
       val context = appContext.reactContext
       if (context == null || Build.VERSION.SDK_INT < 36) {
@@ -86,6 +104,19 @@ class T3AgentNotificationsModule : Module() {
           true
         } catch (_: ActivityNotFoundException) {
           false
+        }
+      }
+    }
+  }
+
+  private companion object {
+    private const val WEBSOCKET_PING_INTERVAL_SECONDS = 30L
+    private val webSocketPingInstalled = AtomicBoolean(false)
+
+    fun installWebSocketPingInterval() {
+      if (webSocketPingInstalled.compareAndSet(false, true)) {
+        WebSocketModule.setCustomClientBuilder { builder ->
+          builder.pingInterval(WEBSOCKET_PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
         }
       }
     }

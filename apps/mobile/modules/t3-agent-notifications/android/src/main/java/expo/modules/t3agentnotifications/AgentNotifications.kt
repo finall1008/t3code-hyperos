@@ -50,13 +50,19 @@ object AgentNotifications {
   private const val ACTIVITY_TAG = "t3-agent-activity"
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
-  private const val ACTIVITY_ID = 73001
+  internal const val ACTIVITY_ID = 73001
+  private const val PINNED_EXPIRY_REQUEST_CODE = 73002
   private const val PINNED_PATHS_KEY = "pinnedPaths"
+  private const val PINNED_EXPIRES_AT_KEY = "pinnedExpiresAt"
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
   private const val PINNED_TERMINAL_LIFETIME_MS = 2 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
   private val pinnedListeners = CopyOnWriteArraySet<(List<String>) -> Unit>()
+  private val keepaliveListeners = CopyOnWriteArraySet<() -> Unit>()
+  @Volatile private var pinnedNotification: Notification? = null
+  @Volatile private var pinnedActive: Boolean = false
+  @Volatile private var pinnedMaxExpiresAt: Long = 0L
 
   @Synchronized
   fun configure(
@@ -93,12 +99,65 @@ object AgentNotifications {
     pinnedListeners.remove(listener)
   }
 
+  fun addKeepaliveListener(listener: () -> Unit) {
+    keepaliveListeners.add(listener)
+  }
+
+  fun removeKeepaliveListener(listener: () -> Unit) {
+    keepaliveListeners.remove(listener)
+  }
+
+  internal fun notifyKeepaliveTick() {
+    keepaliveListeners.forEach { it() }
+  }
+
+  @Synchronized
+  internal fun shouldKeepForegroundServiceRunning(context: Context): Boolean {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    return pinnedActive &&
+      readPinnedPaths(prefs).isNotEmpty() &&
+      (pinnedMaxExpiresAt == 0L || System.currentTimeMillis() < pinnedMaxExpiresAt)
+  }
+
+  @Synchronized
+  fun ensurePinnedForegroundService(context: Context) {
+    if (shouldKeepForegroundServiceRunning(context) &&
+      !AgentIslandForegroundService.isRunning()
+    ) {
+      val expiresAt = pinnedMaxExpiresAt.takeIf { it > System.currentTimeMillis() }
+        ?: (System.currentTimeMillis() + RUNNING_LIFETIME_MS)
+      AgentIslandForegroundService.startOrKeepAlive(context, expiresAt)
+    }
+  }
+
+  @Synchronized
+  internal fun currentPinnedNotification(context: Context): Notification {
+    pinnedNotification?.let { return it }
+    channels(context)
+    return base(context, ACTIVITY_CHANNEL)
+      .setOngoing(true)
+      .setSilent(true)
+      .setOnlyAlertOnce(true)
+      .setContentTitle("Agent activity")
+      .build()
+  }
+
   fun canPostPromotedNotifications(context: Context): Boolean =
     Build.VERSION.SDK_INT >= 36 && manager(context).canPostPromotedNotifications()
 
   @Synchronized
-  fun getPinnedPaths(context: Context): List<String> =
-    readPinnedPaths(context.getSharedPreferences(STORE, Context.MODE_PRIVATE))
+  fun getPinnedPaths(context: Context): List<String> {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val pinnedExpiresAt = prefs.getLong(PINNED_EXPIRES_AT_KEY, 0L)
+    val paths = readPinnedPaths(prefs)
+    if (pinnedExpiresAt > 0L && pinnedExpiresAt <= System.currentTimeMillis()) {
+      prefs.edit().remove(PINNED_EXPIRES_AT_KEY).remove(PINNED_PATHS_KEY).apply()
+      cancelPinnedNotification(context)
+      if (paths.isNotEmpty()) notifyPinnedListeners(emptyList())
+      return emptyList()
+    }
+    return paths
+  }
 
   @Synchronized
   fun setPinnedPaths(context: Context, paths: List<String>) {
@@ -109,8 +168,9 @@ object AgentNotifications {
       writePinnedPaths(prefs, sanitized)
       notifyPinnedListeners(sanitized)
     }
-    if (sanitized.isEmpty() && !prefs.getBoolean("ongoing", false)) {
-      cancelActivity(context)
+    if (sanitized.isEmpty()) {
+      cancelPinnedNotification(context)
+      if (!prefs.getBoolean("ongoing", false)) cancelActivity(context)
     }
   }
 
@@ -130,9 +190,25 @@ object AgentNotifications {
       ?: (now + if (active) RUNNING_LIFETIME_MS else PINNED_TERMINAL_LIFETIME_MS)
     val remainingMs = (expiresAt - now).coerceAtMost(MAX_LIFETIME_MS)
     if (remainingMs <= 0) {
-      cancelActivity(context)
+      prefs.edit().remove(PINNED_EXPIRES_AT_KEY).remove(PINNED_PATHS_KEY).apply()
+      cancelPinnedNotification(context)
+      notifyPinnedListeners(emptyList())
+      return
+    }
+    val notification = buildActivityNotification(context, scheme, data, active, remainingMs)
+    pinnedNotification = notification
+    pinnedActive = active
+    pinnedMaxExpiresAt = expiresAt
+    manager(context).cancel(ACTIVITY_TAG, ACTIVITY_ID)
+    manager(context).notify(ACTIVITY_ID, notification)
+    if (active) {
+      prefs.edit().remove(PINNED_EXPIRES_AT_KEY).apply()
+      cancelPinnedExpiryAlarm(context)
+      AgentIslandForegroundService.startOrKeepAlive(context, expiresAt)
     } else {
-      showActivity(context, scheme, data, active, remainingMs)
+      prefs.edit().putLong(PINNED_EXPIRES_AT_KEY, expiresAt).apply()
+      AgentIslandForegroundService.stop(context, removeNotification = false)
+      schedulePinnedExpiryAlarm(context, expiresAt)
     }
   }
 
@@ -151,6 +227,7 @@ object AgentNotifications {
     val manager = manager(context)
     manager.activeNotifications.filter {
       it.tag == ACTIVITY_TAG || it.tag == ALERT_TAG ||
+        (it.tag == null && it.id == ACTIVITY_ID) ||
         it.tag?.startsWith(ALERT_THREAD_TAG) == true ||
         it.tag?.startsWith("$ALERT_TAG-summary:") == true
     }
@@ -195,12 +272,23 @@ object AgentNotifications {
 
   @Synchronized
   fun expire(context: Context, now: Long = System.currentTimeMillis()) {
-    val expiresAt = context.getSharedPreferences(
-      STORE,
-      Context.MODE_PRIVATE
-    ).getLong("expiresAt", 0)
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val pinnedExpiresAt = prefs.getLong(PINNED_EXPIRES_AT_KEY, 0L)
+    if (pinnedExpiresAt in 1L..now) {
+      val hadPinned = readPinnedPaths(prefs).isNotEmpty()
+      prefs.edit().remove(PINNED_EXPIRES_AT_KEY).remove(PINNED_PATHS_KEY).apply()
+      cancelPinnedNotification(context)
+      if (hadPinned) notifyPinnedListeners(emptyList())
+    }
+    val expiresAt = prefs.getLong("expiresAt", 0)
     // An already-dispatched alarm must not remove a newer run's card.
-    if (expiresAt > 0 && expiresAt <= now) cancelActivity(context)
+    if (expiresAt > 0 && expiresAt <= now) {
+      manager(context).cancel(ACTIVITY_TAG, ACTIVITY_ID)
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        context.getSystemService(AlarmManager::class.java).cancel(expiryIntent(context))
+        prefs.edit().remove("expiresAt").apply()
+      }
+    }
   }
 
   @Synchronized
@@ -377,6 +465,9 @@ object AgentNotifications {
     prefs.edit().putBoolean("lastActive", active).apply()
     val ongoingEnabled = prefs.getBoolean("ongoing", false)
     val pinnedPaths = readPinnedPaths(prefs)
+    if (!ongoingEnabled && AgentIslandForegroundService.isRunning()) {
+      return
+    }
     if (!ongoingEnabled && pinnedPaths.isNotEmpty()) {
       // Only allow relay updates whose focal thread is explicitly pinned to the island.
       if (data["activity_path"] !in pinnedPaths) return
@@ -418,13 +509,13 @@ object AgentNotifications {
     }
   }
 
-  private fun showActivity(
+  private fun buildActivityNotification(
     context: Context,
     scheme: String,
     data: Map<String, String>,
     active: Boolean,
     remainingMs: Long
-  ) {
+  ): Notification {
     val dismissIntent = PendingIntent.getBroadcast(
       context,
       ACTIVITY_ID,
@@ -448,7 +539,21 @@ object AgentNotifications {
     val action = presentation.action
     if (action != null && openThread != null) builder.addAction(0, action, openThread)
     if (ongoing) builder.addAction(0, presentation.dismissLabel, dismissIntent)
-    manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, builder.build())
+    return builder.build()
+  }
+
+  private fun showActivity(
+    context: Context,
+    scheme: String,
+    data: Map<String, String>,
+    active: Boolean,
+    remainingMs: Long
+  ) {
+    val notification = buildActivityNotification(context, scheme, data, active, remainingMs)
+    if (!AgentIslandForegroundService.isRunning()) {
+      manager(context).cancel(ACTIVITY_ID)
+    }
+    manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, notification)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       // Notification timeouts were added in API 26. One inexact alarm also
       // expires cards on Android 7, including when the app process has exited.
@@ -462,6 +567,43 @@ object AgentNotifications {
     }
   }
 
+  private fun pinnedExpiryIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    context,
+    PINNED_EXPIRY_REQUEST_CODE,
+    Intent(context, AgentActivityExpiryReceiver::class.java),
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+  )
+
+  private fun schedulePinnedExpiryAlarm(context: Context, expiresAt: Long) {
+    try {
+      context.getSystemService(AlarmManager::class.java)
+        ?.set(AlarmManager.RTC, expiresAt, pinnedExpiryIntent(context))
+    } catch (_: Throwable) {
+      // Notification timeoutAfter still removes the card if scheduling is disallowed.
+    }
+  }
+
+  private fun cancelPinnedExpiryAlarm(context: Context) {
+    try {
+      context.getSystemService(AlarmManager::class.java)?.cancel(pinnedExpiryIntent(context))
+    } catch (_: Throwable) {
+      // Ignore alarm cancellation failures on restricted hosts.
+    }
+  }
+
+  private fun cancelPinnedNotification(context: Context) {
+    pinnedNotification = null
+    pinnedActive = false
+    pinnedMaxExpiresAt = 0L
+    context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+      .edit()
+      .remove(PINNED_EXPIRES_AT_KEY)
+      .apply()
+    cancelPinnedExpiryAlarm(context)
+    AgentIslandForegroundService.stop(context, removeNotification = true)
+    manager(context).cancel(ACTIVITY_ID)
+  }
+
   private fun expiryIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
     context,
     ACTIVITY_ID,
@@ -470,6 +612,7 @@ object AgentNotifications {
   )
 
   private fun cancelActivity(context: Context) {
+    cancelPinnedNotification(context)
     manager(context).cancel(ACTIVITY_TAG, ACTIVITY_ID)
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       context.getSystemService(AlarmManager::class.java).cancel(expiryIntent(context))

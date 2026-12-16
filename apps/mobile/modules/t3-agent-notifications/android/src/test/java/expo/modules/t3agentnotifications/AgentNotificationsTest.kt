@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -862,15 +863,97 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
         ),
       )
 
-      val card = manager.activeNotifications.single { it.tag == "t3-agent-activity" }.notification
+      val record = manager.activeNotifications.single { it.tag == null && it.id == AgentNotifications.ACTIVITY_ID }
+      val card = record.notification
       assertEquals("Fix island", card.extras.getString(Notification.EXTRA_TITLE))
       assertEquals("工作中", NotificationCompat.getShortCriticalText(card))
       assertEquals(listOf("打开", "移出岛"), card.actions.map { it.title.toString() })
+      val started = shadowOf(context).nextStartedService
+      assertEquals(AgentIslandForegroundService::class.java.name, started.component?.className)
+      assertTrue(AgentNotifications.shouldKeepForegroundServiceRunning(context))
 
       AgentNotifications.dismiss(context)
-      assertTrue(manager.activeNotifications.none { it.tag == "t3-agent-activity" })
+      assertTrue(manager.activeNotifications.none { it.id == AgentNotifications.ACTIVITY_ID })
       assertTrue(AgentNotifications.getPinnedPaths(context).isEmpty())
+      assertFalse(AgentNotifications.shouldKeepForegroundServiceRunning(context))
       assertEquals(listOf(listOf("/threads/env-1/thr-1"), emptyList()), observed)
+    } finally {
+      AgentNotifications.removePinnedPathsListener(listener)
+    }
+  }
+
+  @Test
+  @Config(sdk = [33, 36])
+  fun pinnedIslandStopsForegroundOnCompletionAndExpiresViaNativeAlarmOrRead() {
+    AgentNotifications.configure(context, "device", "user", "t3code-dev", false)
+    val observed = mutableListOf<List<String>>()
+    val listener: (List<String>) -> Unit = { observed.add(it) }
+    AgentNotifications.addPinnedPathsListener(listener)
+    try {
+      val path = "/threads/env-1/thr-done"
+      AgentNotifications.setPinnedPaths(context, listOf(path))
+      AgentNotifications.syncPinnedActivity(
+        context,
+        "t3code-dev",
+        mapOf(
+          "active" to "true",
+          "activity_phase" to "running",
+          "activity_path" to path,
+          "activity_line_0" to "Working\tShip build\tT3 Code",
+          "activity_chip_override" to "工作中",
+        ),
+      )
+      assertTrue(AgentNotifications.shouldKeepForegroundServiceRunning(context))
+
+      val expiresAt = System.currentTimeMillis() + 120_000L
+      AgentNotifications.syncPinnedActivity(
+        context,
+        "t3code-dev",
+        mapOf(
+          "active" to "false",
+          "activity_phase" to "completed",
+          "activity_path" to path,
+          "activity_expires_at" to expiresAt.toString(),
+          "activity_line_0" to "Done\tShip build\tT3 Code",
+          "activity_chip_override" to "Done",
+        ),
+      )
+      assertFalse(AgentNotifications.shouldKeepForegroundServiceRunning(context))
+      val completed = manager.activeNotifications.single {
+        it.tag == null && it.id == AgentNotifications.ACTIVITY_ID
+      }.notification
+      assertEquals(
+        if (Build.VERSION.SDK_INT >= 36) "Done" else null,
+        NotificationCompat.getShortCriticalText(completed)
+      )
+      val alarms = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms
+      assertEquals(1, alarms.size)
+      assertEquals(AlarmManager.RTC, alarms.single().type)
+
+      AgentNotifications.expire(context, expiresAt + 1)
+      assertTrue(manager.activeNotifications.none { it.id == AgentNotifications.ACTIVITY_ID })
+      assertTrue(AgentNotifications.getPinnedPaths(context).isEmpty())
+      assertEquals(listOf(listOf(path), emptyList()), observed)
+
+      // Lazy expiry cleanup on getPinnedPaths if alarm has not run yet.
+      AgentNotifications.setPinnedPaths(context, listOf(path))
+      AgentNotifications.syncPinnedActivity(
+        context,
+        "t3code-dev",
+        mapOf(
+          "active" to "false",
+          "activity_phase" to "completed",
+          "activity_path" to path,
+          "activity_expires_at" to (System.currentTimeMillis() + 5_000L).toString(),
+          "activity_line_0" to "Done\tPast expiry\tT3 Code",
+        ),
+      )
+      context.getSharedPreferences("t3-agent-notifications", android.content.Context.MODE_PRIVATE)
+        .edit()
+        .putLong("pinnedExpiresAt", System.currentTimeMillis() - 10)
+        .apply()
+      assertTrue(AgentNotifications.getPinnedPaths(context).isEmpty())
+      assertTrue(manager.activeNotifications.none { it.id == AgentNotifications.ACTIVITY_ID })
     } finally {
       AgentNotifications.removePinnedPathsListener(listener)
     }
@@ -899,5 +982,50 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     )
     val card = manager.activeNotifications.single { it.tag == "t3-agent-activity" }.notification
     assertEquals("Pinned thread", card.extras.getString(Notification.EXTRA_TITLE))
+  }
+
+  @Test
+  @Config(sdk = [33, 36])
+  fun ensurePinnedForegroundServiceStartsOnlyWhenPinnedThreadIsActive() {
+    AgentNotifications.configure(context, "device", "user", "t3code-dev", false)
+    val path = "/threads/env-1/thr-ensure"
+    AgentNotifications.setPinnedPaths(context, listOf(path))
+    AgentNotifications.syncPinnedActivity(
+      context,
+      "t3code-dev",
+      mapOf(
+        "active" to "true",
+        "activity_phase" to "running",
+        "activity_path" to path,
+        "activity_line_0" to "Working\tKeep alive\tT3 Code",
+      ),
+    )
+    assertEquals(
+      AgentIslandForegroundService::class.java.name,
+      shadowOf(context).nextStartedService?.component?.className
+    )
+    assertNull(shadowOf(context).nextStartedService)
+
+    AgentNotifications.ensurePinnedForegroundService(context)
+    assertEquals(
+      AgentIslandForegroundService::class.java.name,
+      shadowOf(context).nextStartedService?.component?.className
+    )
+
+    AgentNotifications.syncPinnedActivity(
+      context,
+      "t3code-dev",
+      mapOf(
+        "active" to "false",
+        "activity_phase" to "completed",
+        "activity_path" to path,
+        "activity_expires_at" to (System.currentTimeMillis() + 60_000L).toString(),
+        "activity_line_0" to "Done\tKeep alive\tT3 Code",
+      ),
+    )
+    assertNull(shadowOf(context).nextStartedService)
+
+    AgentNotifications.ensurePinnedForegroundService(context)
+    assertNull(shadowOf(context).nextStartedService)
   }
 }

@@ -1,19 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { Atom } from "effect/reactivity";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { Toast } from "../../components/ui/Toast";
 import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
+import { requestBackgroundReconnectWakeup } from "../../connection/background-reconnect-wakeup";
 import type { MessageResolver } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { environmentPresentations } from "../../state/presentation";
 import { environmentProjects } from "../../state/projects";
 import { environmentThreadShells } from "../../state/threads";
 import {
   cancelAndroidPinnedAgentActivity,
+  ensureAndroidPinnedForegroundService,
+  getAndroidPinnedThreadPaths,
+  subscribeAndroidPinnedIslandKeepalive,
   subscribeAndroidPinnedThreadPaths,
   supportsAndroidPinnedIsland,
   syncAndroidPinnedAgentActivity,
@@ -22,6 +28,7 @@ import { subscribeAgentNotificationThreadOnScreen } from "./notificationNavigati
 import {
   buildPinnedIslandPayload,
   PINNED_ISLAND_TERMINAL_TTL_MS,
+  type PinnedIslandPayloadResult,
   threadIslandPath,
 } from "./pinnedIslandPayload";
 import {
@@ -79,6 +86,14 @@ function maybeAutoUnpinCompletedThreadOnOpen(path: string | null): void {
   }
 }
 
+function environmentIdFromIslandPath(path: string): EnvironmentId | null {
+  if (!path.startsWith("/threads/")) return null;
+  const rest = path.slice("/threads/".length);
+  const slashIndex = rest.indexOf("/");
+  if (slashIndex <= 0) return null;
+  return EnvironmentId.make(rest.slice(0, slashIndex));
+}
+
 function PinnedIslandFeedbackBanner(props: {
   readonly message: string;
   readonly description?: string;
@@ -104,9 +119,7 @@ export function PinnedIslandCoordinator() {
   const gt = useGT();
   const locale = useLocale();
   const resolve = useMessages();
-  const pinnedPaths = useAtomValue(pinnedIslandPathsAtom);
   const feedback = useAtomValue(pinnedIslandFeedbackAtom);
-  const payload = useAtomValue(payloadAtomForLocale(locale, resolve));
   const terminalStateRef = useRef<{ readonly key: string; readonly expiresAt: number } | null>(
     null,
   );
@@ -121,70 +134,88 @@ export function PinnedIslandCoordinator() {
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to native Dismiss/Clear events and route changes to keep pinned island state synchronized
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes directly to registry updates, native events, keepalive ticks, and app foreground transitions outside React renders
   useEffect(() => {
     if (!supported) return;
+    lastPublishedRef.current = null;
+    const publishPayload = (payload: PinnedIslandPayloadResult | null) => {
+      const pinnedPaths = appAtomRegistry.get(pinnedIslandPathsAtom);
+      if (pinnedPaths.length === 0 || payload === null) {
+        terminalStateRef.current = null;
+        if (lastPublishedRef.current !== null) {
+          lastPublishedRef.current = null;
+          if (pinnedPaths.length === 0) {
+            cancelAndroidPinnedAgentActivity();
+          }
+        }
+        return;
+      }
+
+      const data: Record<string, string> = { ...payload.data };
+      if (!payload.active) {
+        const terminalKey = JSON.stringify(payload.data);
+        const existing = terminalStateRef.current;
+        const expiresAt =
+          existing !== null && existing.key === terminalKey
+            ? existing.expiresAt
+            : Date.now() + PINNED_ISLAND_TERMINAL_TTL_MS;
+        terminalStateRef.current = { key: terminalKey, expiresAt };
+        data.activity_expires_at = String(expiresAt);
+      } else {
+        terminalStateRef.current = null;
+      }
+
+      const serialized = JSON.stringify(data);
+      if (serialized !== lastPublishedRef.current) {
+        lastPublishedRef.current = serialized;
+        syncAndroidPinnedAgentActivity(data);
+      }
+    };
+
+    const unsubscribePayload = appAtomRegistry.subscribe(
+      payloadAtomForLocale(locale, resolve),
+      publishPayload,
+      { immediate: true },
+    );
     const unsubscribeNative = subscribeAndroidPinnedThreadPaths((paths) => {
       syncPinnedIslandPathsFromNative(paths);
     });
     const unsubscribeNavigation = subscribeAgentNotificationThreadOnScreen((path) => {
       maybeAutoUnpinCompletedThreadOnOpen(path);
     });
-    return () => {
-      unsubscribeNative();
-      unsubscribeNavigation();
-    };
-  }, [supported]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes on-demand pinned thread state to the native Android promoted Live Update notification
-  useEffect(() => {
-    if (!supported) return;
-    if (pinnedPaths.length === 0 || payload === null) {
-      terminalStateRef.current = null;
-      if (lastPublishedRef.current !== null) {
-        lastPublishedRef.current = null;
-        if (pinnedPaths.length === 0) {
-          cancelAndroidPinnedAgentActivity();
+    const unsubscribeKeepalive = subscribeAndroidPinnedIslandKeepalive(() => {
+      const paths = appAtomRegistry.get(pinnedIslandPathsAtom);
+      if (paths.length === 0) return;
+      const environmentIds = new Set<EnvironmentId>();
+      for (const path of paths) {
+        const environmentId = environmentIdFromIslandPath(path);
+        if (environmentId !== null) environmentIds.add(environmentId);
+      }
+      for (const environmentId of environmentIds) {
+        const presentation = appAtomRegistry.get(
+          environmentPresentations.presentationAtom(environmentId),
+        );
+        if (presentation?.connection.phase !== "connected") {
+          requestBackgroundReconnectWakeup();
+          return;
         }
       }
-      return;
-    }
-
-    const data: Record<string, string> = { ...payload.data };
-    let expiryTimer: ReturnType<typeof setTimeout> | null = null;
-
-    if (!payload.active) {
-      const terminalKey = JSON.stringify(payload.data);
-      const existing = terminalStateRef.current;
-      const expiresAt =
-        existing !== null && existing.key === terminalKey
-          ? existing.expiresAt
-          : Date.now() + PINNED_ISLAND_TERMINAL_TTL_MS;
-      terminalStateRef.current = { key: terminalKey, expiresAt };
-      data.activity_expires_at = String(expiresAt);
-
-      const remainingMs = Math.max(0, expiresAt - Date.now());
-      expiryTimer = setTimeout(() => {
-        if (terminalStateRef.current?.key === terminalKey) {
-          for (const path of payload.matchedPaths) {
-            unpinIslandPath(path);
-          }
-        }
-      }, remainingMs);
-    } else {
-      terminalStateRef.current = null;
-    }
-
-    const serialized = JSON.stringify(data);
-    if (serialized !== lastPublishedRef.current) {
-      lastPublishedRef.current = serialized;
-      syncAndroidPinnedAgentActivity(data);
-    }
+    });
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncPinnedIslandPathsFromNative(getAndroidPinnedThreadPaths());
+        ensureAndroidPinnedForegroundService();
+      }
+    });
 
     return () => {
-      if (expiryTimer !== null) clearTimeout(expiryTimer);
+      unsubscribePayload();
+      unsubscribeNative();
+      unsubscribeNavigation();
+      unsubscribeKeepalive();
+      appStateSubscription.remove();
     };
-  }, [supported, pinnedPaths.length, payload]);
+  }, [supported, locale, resolve]);
 
   if (feedback === null) return null;
   return (

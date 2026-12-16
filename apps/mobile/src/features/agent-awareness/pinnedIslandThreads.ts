@@ -72,25 +72,25 @@ function pinThreadToIsland(
   const path = threadIslandPath(environmentId, threadId);
   const current = appAtomRegistry.get(pinnedIslandPathsAtom);
   const next = sanitizePinnedIslandPaths([path, ...current.filter((item) => item !== path)]);
-  appAtomRegistry.set(pinnedIslandPathsAtom, next);
   setAndroidPinnedThreadPaths(next);
+  appAtomRegistry.set(pinnedIslandPathsAtom, next);
 }
 
 export function unpinIslandPath(path: string): void {
   const current = appAtomRegistry.get(pinnedIslandPathsAtom);
   const next = current.filter((item) => item !== path);
   if (next.length === current.length) return;
-  appAtomRegistry.set(pinnedIslandPathsAtom, next);
   if (next.length === 0) {
     cancelAndroidPinnedAgentActivity();
   } else {
     setAndroidPinnedThreadPaths(next);
   }
+  appAtomRegistry.set(pinnedIslandPathsAtom, next);
 }
 
 export function clearPinnedIslandThreads(): void {
-  appAtomRegistry.set(pinnedIslandPathsAtom, []);
   cancelAndroidPinnedAgentActivity();
+  appAtomRegistry.set(pinnedIslandPathsAtom, []);
 }
 
 let promptedLiveUpdateSettings = false;
