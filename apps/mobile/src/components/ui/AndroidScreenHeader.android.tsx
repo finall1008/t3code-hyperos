@@ -20,6 +20,7 @@ import { useControlTheme } from "./useControlTheme";
 import { RoutedFormSheetContext } from "./RoutedFormSheetContext";
 
 export interface AndroidHeaderAction {
+  readonly id?: string;
   readonly accessibilityLabel: string;
   readonly icon: AppSymbolName;
   readonly onPress: () => void;
@@ -47,7 +48,7 @@ export function AndroidHeaderIconButton(props: {
       {...props}
       glass
       glassRevealed={props.glassRevealed ?? revealed}
-      tintColorClassName="accent-header-foreground"
+      tintColorClassName={props.selected ? "accent-primary-text" : "accent-header-foreground"}
     />
   );
 }
@@ -233,7 +234,7 @@ export function AndroidScreenHeader(props: {
                 {visibleActions.map((action) =>
                   action.loading ? (
                     <View
-                      key={action.accessibilityLabel}
+                      key={action.id ?? action.accessibilityLabel}
                       accessibilityLabel={action.accessibilityLabel}
                       className="size-12 items-center justify-center"
                     >
@@ -241,7 +242,7 @@ export function AndroidScreenHeader(props: {
                     </View>
                   ) : (
                     <AndroidHeaderIconButton
-                      key={action.accessibilityLabel}
+                      key={action.id ?? action.accessibilityLabel}
                       accessibilityLabel={action.accessibilityLabel}
                       disabled={action.disabled}
                       selected={action.selected}

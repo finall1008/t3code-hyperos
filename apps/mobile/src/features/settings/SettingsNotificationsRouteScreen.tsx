@@ -37,7 +37,12 @@ import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
   openAndroidLiveUpdateSettings,
   supportsAndroidLiveUpdateSettings,
+  supportsAndroidPinnedIsland,
 } from "../agent-awareness/androidNotifications";
+import {
+  clearPinnedIslandThreads,
+  pinnedIslandPathsAtom,
+} from "../agent-awareness/pinnedIslandThreads";
 import {
   LiveActivityEnvironmentUpdateError,
   setLiveActivityUpdatesEnabled,
@@ -213,6 +218,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   const gt = useGT();
   const m = useMessages();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const pinnedIslandPaths = useAtomValue(pinnedIslandPathsAtom);
   const agentAwarenessPushAvailable = supportsAgentAwarenessPush();
   const agentAwarenessPlatform = resolveAgentAwarenessPlatformPresentation(Platform.OS, m);
   const agentAwarenessSubtitle =
@@ -640,10 +646,19 @@ function ConfiguredSettingsNotificationsRouteScreen() {
               onPress={() => void handleLiveActivitiesChange(false)}
             />
           ) : null}
+          {supportsAndroidPinnedIsland() && pinnedIslandPaths.length > 0 ? (
+            <SettingsRow
+              icon="bolt.circle"
+              label={gt`Clear Super Island (${{ count: pinnedIslandPaths.length }})`}
+              value={gt`Remove all pinned threads from Super Island.`}
+              onPress={clearPinnedIslandThreads}
+            />
+          ) : null}
           {supportsAndroidLiveUpdateSettings() ? (
             <SettingsRow
               icon="bolt.circle"
               label={gt`Live Update Settings`}
+              value={gt`Allow T3 Code to show pinned or live threads on Super Island.`}
               onPress={() => {
                 void openAndroidLiveUpdateSettings().catch(() => {
                   Dialog.alert(

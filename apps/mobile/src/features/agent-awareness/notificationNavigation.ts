@@ -8,11 +8,28 @@ import { routeAgentNotificationResponseOnce, threadDeepLinkOnScreen } from "./no
 import { consumeLastAgentNotificationResponse } from "./notificationResponseConsumer";
 
 let deepLinkOnScreen: string | null = null;
+const threadOnScreenListeners = new Set<(path: string | null) => void>();
+
+export function subscribeAgentNotificationThreadOnScreen(
+  listener: (path: string | null) => void,
+): () => void {
+  threadOnScreenListeners.add(listener);
+  return () => {
+    threadOnScreenListeners.delete(listener);
+  };
+}
 
 /** Called with the workspace pathname on every root navigation state change. */
 export function setAgentNotificationPathname(pathname: string): void {
-  deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
+  const next = threadDeepLinkOnScreen(pathname);
+  const changed = next !== deepLinkOnScreen;
+  deepLinkOnScreen = next;
   setAndroidThreadOnScreen(deepLinkOnScreen);
+  if (changed) {
+    for (const listener of threadOnScreenListeners) {
+      listener(next);
+    }
+  }
 }
 
 /**

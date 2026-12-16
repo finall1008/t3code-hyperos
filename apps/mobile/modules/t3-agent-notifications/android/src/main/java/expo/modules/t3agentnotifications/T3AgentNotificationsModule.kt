@@ -8,8 +8,26 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class T3AgentNotificationsModule : Module() {
+  private val pinnedPathsListener: (List<String>) -> Unit = { paths ->
+    try {
+      sendEvent("onPinnedThreadsChanged", mapOf("paths" to paths))
+    } catch (_: Throwable) {
+      // Event delivery is best-effort while the JS runtime is detached.
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("T3AgentNotifications")
+
+    Events("onPinnedThreadsChanged")
+
+    OnCreate {
+      AgentNotifications.addPinnedPathsListener(pinnedPathsListener)
+    }
+
+    OnDestroy {
+      AgentNotifications.removePinnedPathsListener(pinnedPathsListener)
+    }
 
     Function("configure") {
         deviceId: String,
@@ -32,6 +50,26 @@ class T3AgentNotificationsModule : Module() {
 
     Function("setThreadOnScreen") { path: String? ->
       AgentNotifications.setThreadOnScreen(path)
+    }
+
+    Function("canPostPromotedNotifications") {
+      appContext.reactContext?.let { AgentNotifications.canPostPromotedNotifications(it) } ?: false
+    }
+
+    Function("getPinnedThreadPaths") {
+      appContext.reactContext?.let { AgentNotifications.getPinnedPaths(it) } ?: emptyList<String>()
+    }
+
+    Function("setPinnedThreadPaths") { paths: List<String> ->
+      appContext.reactContext?.let { AgentNotifications.setPinnedPaths(it, paths) }
+    }
+
+    Function("syncPinnedActivity") { scheme: String, data: Map<String, String> ->
+      appContext.reactContext?.let { AgentNotifications.syncPinnedActivity(it, scheme, data) }
+    }
+
+    Function("cancelPinnedActivity") {
+      appContext.reactContext?.let { AgentNotifications.cancelPinnedActivity(it) }
     }
 
     Function("openLiveUpdateSettings") {

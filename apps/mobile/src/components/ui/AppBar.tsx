@@ -146,7 +146,7 @@ export function AppBar(props: AppBarProps) {
           icon: "ellipsis",
           items: [
             ...(props.actions ?? []).map((action) => ({
-              id: action.accessibilityLabel,
+              id: action.id ?? action.accessibilityLabel,
               title: action.accessibilityLabel,
               icon: iosIcon(action.icon),
               subtitle: action.subtitle,
@@ -292,7 +292,7 @@ export function AppBar(props: AppBarProps) {
         <Toolbar placement="right">
           {actions.map(({ loading, ...action }) =>
             loading ? (
-              <Toolbar.Custom key={action.accessibilityLabel}>
+              <Toolbar.Custom key={action.id ?? action.accessibilityLabel}>
                 <View
                   accessibilityLabel={action.accessibilityLabel}
                   className="size-9 items-center justify-center"
@@ -302,7 +302,7 @@ export function AppBar(props: AppBarProps) {
               </Toolbar.Custom>
             ) : (
               <ScreenHeaderButton
-                key={action.accessibilityLabel}
+                key={action.id ?? action.accessibilityLabel}
                 {...action}
                 icon={iosIcon(action.icon)}
                 separateBackground={action.separateBackground ?? true}

@@ -838,4 +838,66 @@ class AgentNotificationsCompletionTest : AgentNotificationsFixture() {
     AgentNotifications.receive(context, update("revoked-permission", true))
     assertEquals(1, manager.activeNotifications.size)
   }
+
+  @Test
+  fun pinnedIslandPostsWithoutGlobalOngoingAndClearsOnDismiss() {
+    AgentNotifications.configure(context, "device", "user", "t3code-dev", false)
+    val observed = mutableListOf<List<String>>()
+    val listener: (List<String>) -> Unit = { observed.add(it) }
+    AgentNotifications.addPinnedPathsListener(listener)
+    try {
+      AgentNotifications.setPinnedPaths(context, listOf("/threads/env-1/thr-1"))
+      AgentNotifications.syncPinnedActivity(
+        context,
+        "t3code-dev",
+        mapOf(
+          "active" to "true",
+          "activity_phase" to "running",
+          "activity_path" to "/threads/env-1/thr-1",
+          "activity_line_0" to "Working\tFix island\tT3 Code",
+          "activity_line_label_0" to "工作中",
+          "activity_chip_override" to "工作中",
+          "activity_action_label" to "打开",
+          "activity_dismiss_label" to "移出岛",
+        ),
+      )
+
+      val card = manager.activeNotifications.single { it.tag == "t3-agent-activity" }.notification
+      assertEquals("Fix island", card.extras.getString(Notification.EXTRA_TITLE))
+      assertEquals("工作中", NotificationCompat.getShortCriticalText(card))
+      assertEquals(listOf("打开", "移出岛"), card.actions.map { it.title.toString() })
+
+      AgentNotifications.dismiss(context)
+      assertTrue(manager.activeNotifications.none { it.tag == "t3-agent-activity" })
+      assertTrue(AgentNotifications.getPinnedPaths(context).isEmpty())
+      assertEquals(listOf(listOf("/threads/env-1/thr-1"), emptyList()), observed)
+    } finally {
+      AgentNotifications.removePinnedPathsListener(listener)
+    }
+  }
+
+  @Test
+  fun relayUpdatesOnlyTouchPinnedThreadsWhenGlobalOngoingIsOff() {
+    AgentNotifications.configure(context, "device", "user", "t3code-dev", false)
+    AgentNotifications.setPinnedPaths(context, listOf("/threads/env-1/pinned"))
+
+    AgentNotifications.receive(
+      context,
+      update("unpinned-run", true) + mapOf(
+        "activity_path" to "/threads/env-1/other",
+        "activity_title" to "Other thread",
+      ),
+    )
+    assertTrue(manager.activeNotifications.none { it.tag == "t3-agent-activity" })
+
+    AgentNotifications.receive(
+      context,
+      update("pinned-run", true) + mapOf(
+        "activity_path" to "/threads/env-1/pinned",
+        "activity_title" to "Pinned thread",
+      ),
+    )
+    val card = manager.activeNotifications.single { it.tag == "t3-agent-activity" }.notification
+    assertEquals("Pinned thread", card.extras.getString(Notification.EXTRA_TITLE))
+  }
 }

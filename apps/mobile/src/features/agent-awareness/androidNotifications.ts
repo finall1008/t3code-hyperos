@@ -8,6 +8,15 @@ interface AndroidAgentNotifications {
   setThreadOnScreen?(path: string | null): void;
   openLiveUpdateSettings?(): boolean;
   showShowcaseActivity?(scheme: string, data: Record<string, string>): void;
+  canPostPromotedNotifications?(): boolean;
+  getPinnedThreadPaths?(): string[];
+  setPinnedThreadPaths?(paths: string[]): void;
+  syncPinnedActivity?(scheme: string, data: Record<string, string>): void;
+  cancelPinnedActivity?(): void;
+  addListener?(
+    eventName: "onPinnedThreadsChanged",
+    listener: (event: { readonly paths: ReadonlyArray<string> }) => void,
+  ): { remove(): void };
 }
 
 const native =
@@ -17,6 +26,14 @@ const native =
 
 export function supportsAndroidAgentNotifications(): boolean {
   return typeof native?.configure === "function" && typeof native?.clear === "function";
+}
+
+export function supportsAndroidPinnedIsland(): boolean {
+  return (
+    Platform.OS === "android" &&
+    typeof native?.setPinnedThreadPaths === "function" &&
+    typeof native?.syncPinnedActivity === "function"
+  );
 }
 
 function appScheme(): string {
@@ -44,6 +61,37 @@ export function clearAndroidAgentNotifications(): void {
 
 export function setAndroidThreadOnScreen(path: string | null): void {
   native?.setThreadOnScreen?.(path);
+}
+
+export function canPostAndroidPromotedNotifications(): boolean {
+  return native?.canPostPromotedNotifications?.() === true;
+}
+
+export function getAndroidPinnedThreadPaths(): ReadonlyArray<string> {
+  return native?.getPinnedThreadPaths?.() ?? [];
+}
+
+export function setAndroidPinnedThreadPaths(paths: ReadonlyArray<string>): void {
+  native?.setPinnedThreadPaths?.([...paths]);
+}
+
+export function syncAndroidPinnedAgentActivity(data: Record<string, string>): void {
+  native?.syncPinnedActivity?.(appScheme(), data);
+}
+
+export function cancelAndroidPinnedAgentActivity(): void {
+  native?.cancelPinnedActivity?.();
+}
+
+export function subscribeAndroidPinnedThreadPaths(
+  listener: (paths: ReadonlyArray<string>) => void,
+): () => void {
+  const subscription = native?.addListener?.("onPinnedThreadsChanged", (event) => {
+    listener(Array.isArray(event?.paths) ? event.paths : []);
+  });
+  return () => {
+    subscription?.remove();
+  };
 }
 
 export function supportsAndroidLiveUpdateSettings(): boolean {

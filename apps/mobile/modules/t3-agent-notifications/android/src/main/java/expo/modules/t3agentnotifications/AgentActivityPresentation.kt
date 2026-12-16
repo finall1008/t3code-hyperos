@@ -9,7 +9,12 @@ import android.text.style.StyleSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
-internal data class ActivityRow(val status: String, val title: String, val project: String)
+internal data class ActivityRow(
+  val status: String,
+  val title: String,
+  val project: String,
+  val statusLabel: String = status
+)
 
 internal enum class ActivityPhase(
   val status: String,
@@ -70,7 +75,10 @@ internal fun activityRows(data: Map<String, String>) = (0..4).mapNotNull {
   if (parts.size != 3 || parts[1].isBlank()) {
     null
   } else {
-    ActivityRow(parts[0].take(40), parts[1].take(120), parts[2].take(120))
+    val status = parts[0].take(40)
+    val label = data["activity_line_label_$it"]?.takeIf { text -> text.isNotBlank() }?.take(40)
+      ?: status
+    ActivityRow(status, parts[1].take(120), parts[2].take(120), label)
   }
 }
 
@@ -102,7 +110,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     .takeIf { it.isNotEmpty() }?.joinToString("\n")
     ?: data["activity_body"].orEmpty().take(240)
 
-  val summary = when {
+  val summary = data["activity_summary_override"]?.takeIf { it.isNotBlank() }?.take(120) ?: when {
     hero == null -> data["activity_title"]?.takeIf { it.isNotBlank() }?.take(120)
       ?: "Agent activity"
     rows.size == 1 -> hero.title
@@ -114,7 +122,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     else -> "All finished"
   }
 
-  val chip = when {
+  val chip = data["activity_chip_override"]?.takeIf { it.isNotBlank() }?.take(7) ?: when {
     !active -> if (phase == ActivityPhase.FAILED) "Failed" else "Done"
     phase == null -> data["activity_chip"]?.takeIf { it.isNotBlank() }?.take(7) ?: "Active"
     phase == ActivityPhase.RUNNING && activeCount > 1 ->
@@ -122,7 +130,14 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     else -> phase.chip
   }
 
-  val action = if (active) phase?.action ?: "Open" else null
+  val action = data["activity_action_label"]?.takeIf { it.isNotBlank() }?.take(24)
+    ?: if (active) phase?.action ?: "Open" else null
+
+  val dismissLabel = data["activity_dismiss_label"]?.takeIf { it.isNotBlank() }?.take(24)
+    ?: "Dismiss"
+
+  private val subTextOverride = data["activity_subtext_override"]?.takeIf { it.isNotBlank() }
+    ?.take(120)
 
   fun applyTo(builder: NotificationCompat.Builder, context: Context) {
     val tint = phase?.let { ContextCompat.getColor(context, it.color) }
@@ -132,7 +147,9 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     val tintedSummary = tint != null && rows.size > 1 && phase != ActivityPhase.RUNNING &&
       phase != ActivityPhase.STARTING
     builder.setContentTitle(if (tintedSummary) tinted(summary, tint!!) else summary)
-    if (rows.size > 1) {
+    if (subTextOverride != null) {
+      builder.setSubText(subTextOverride)
+    } else if (rows.size > 1) {
       builder.setSubText(
         listOfNotNull(
           hero!!.project.takeIf { singleProject && it.isNotBlank() },
@@ -164,7 +181,7 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     SpannableStringBuilder().apply {
       val status = ActivityPhase.forStatus(row.status)
       val color = ContextCompat.getColor(context, status?.color ?: R.color.agent_activity_waiting)
-      append(tinted(row.status, color, bold = true))
+      append(tinted(row.statusLabel, color, bold = true))
       append(" ").append(row.title)
       // Promoted cards drop text color, so the separator has to do the work of the dimming.
       if (trailing.isNotBlank()) {

@@ -18,6 +18,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.notifications.service.ExpoFirebaseMessagingService
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArraySet
 
 class AgentMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -50,9 +51,12 @@ object AgentNotifications {
   private const val ALERT_TAG = "t3-agent-alert"
   private const val ALERT_THREAD_TAG = "$ALERT_TAG-thread:"
   private const val ACTIVITY_ID = 73001
+  private const val PINNED_PATHS_KEY = "pinnedPaths"
   private const val MAX_MESSAGE_AGE_MS = 10 * 60 * 1000L
   private const val RUNNING_LIFETIME_MS = 2 * 60 * 60 * 1000L
+  private const val PINNED_TERMINAL_LIFETIME_MS = 2 * 60 * 1000L
   private const val MAX_LIFETIME_MS = 24 * 60 * 60 * 1000L
+  private val pinnedListeners = CopyOnWriteArraySet<(List<String>) -> Unit>()
 
   @Synchronized
   fun configure(
@@ -77,14 +81,73 @@ object AgentNotifications {
     ).putString("userId", userId).putString("scheme", scheme)
       .putBoolean("enabled", true).putBoolean("ongoing", ongoingEnabled).apply()
     if (ongoingEnabled && !wasEnabled) prefs.edit().putBoolean("dismissed", false).apply()
-    if (!ongoingEnabled) cancelActivity(context)
+    if (!ongoingEnabled && readPinnedPaths(prefs).isEmpty()) cancelActivity(context)
     channels(context)
+  }
+
+  fun addPinnedPathsListener(listener: (List<String>) -> Unit) {
+    pinnedListeners.add(listener)
+  }
+
+  fun removePinnedPathsListener(listener: (List<String>) -> Unit) {
+    pinnedListeners.remove(listener)
+  }
+
+  fun canPostPromotedNotifications(context: Context): Boolean =
+    Build.VERSION.SDK_INT >= 36 && manager(context).canPostPromotedNotifications()
+
+  @Synchronized
+  fun getPinnedPaths(context: Context): List<String> =
+    readPinnedPaths(context.getSharedPreferences(STORE, Context.MODE_PRIVATE))
+
+  @Synchronized
+  fun setPinnedPaths(context: Context, paths: List<String>) {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val sanitized = sanitizePinnedPaths(paths)
+    val previous = readPinnedPaths(prefs)
+    if (sanitized != previous) {
+      writePinnedPaths(prefs, sanitized)
+      notifyPinnedListeners(sanitized)
+    }
+    if (sanitized.isEmpty() && !prefs.getBoolean("ongoing", false)) {
+      cancelActivity(context)
+    }
+  }
+
+  @Synchronized
+  fun syncPinnedActivity(context: Context, scheme: String, data: Map<String, String>) {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    if (readPinnedPaths(prefs).isEmpty() ||
+      !NotificationManagerCompat.from(context).areNotificationsEnabled()
+    ) {
+      return
+    }
+    channels(context)
+    prefs.edit().putString("scheme", scheme).putBoolean("dismissed", false).apply()
+    val active = data["active"] == "true"
+    val now = System.currentTimeMillis()
+    val expiresAt = data["activity_expires_at"]?.toLongOrNull()
+      ?: (now + if (active) RUNNING_LIFETIME_MS else PINNED_TERMINAL_LIFETIME_MS)
+    val remainingMs = (expiresAt - now).coerceAtMost(MAX_LIFETIME_MS)
+    if (remainingMs <= 0) {
+      cancelActivity(context)
+    } else {
+      showActivity(context, scheme, data, active, remainingMs)
+    }
+  }
+
+  @Synchronized
+  fun cancelPinnedActivity(context: Context) {
+    setPinnedPaths(context, emptyList())
   }
 
   @Synchronized
   fun clear(context: Context) {
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val hadPinned = readPinnedPaths(prefs).isNotEmpty()
     cancelActivity(context)
-    context.getSharedPreferences(STORE, Context.MODE_PRIVATE).edit().clear().apply()
+    prefs.edit().clear().apply()
+    if (hadPinned) notifyPinnedListeners(emptyList())
     val manager = manager(context)
     manager.activeNotifications.filter {
       it.tag == ACTIVITY_TAG || it.tag == ALERT_TAG ||
@@ -102,11 +165,32 @@ object AgentNotifications {
 
   @Synchronized
   fun dismiss(context: Context) {
-    context.getSharedPreferences(
-      STORE,
-      Context.MODE_PRIVATE
-    ).edit().putBoolean("dismissed", true).apply()
+    val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    val hadPinned = readPinnedPaths(prefs).isNotEmpty()
+    prefs.edit().putBoolean("dismissed", true).remove(PINNED_PATHS_KEY).apply()
     cancelActivity(context)
+    if (hadPinned) notifyPinnedListeners(emptyList())
+  }
+
+  private fun sanitizePinnedPaths(paths: List<String>): List<String> =
+    paths.mapNotNull { raw ->
+      val path = raw.trim()
+      path.takeIf { it.startsWith("/threads/") && !it.contains('?') && !it.contains('#') }
+    }.distinct().take(16)
+
+  private fun readPinnedPaths(prefs: SharedPreferences): List<String> =
+    prefs.getString(PINNED_PATHS_KEY, null)?.lines()?.filter { it.isNotBlank() }.orEmpty()
+
+  private fun writePinnedPaths(prefs: SharedPreferences, paths: List<String>) {
+    if (paths.isEmpty()) {
+      prefs.edit().remove(PINNED_PATHS_KEY).apply()
+    } else {
+      prefs.edit().putString(PINNED_PATHS_KEY, paths.joinToString("\n")).apply()
+    }
+  }
+
+  private fun notifyPinnedListeners(paths: List<String>) {
+    pinnedListeners.forEach { it(paths) }
   }
 
   @Synchronized
@@ -291,7 +375,13 @@ object AgentNotifications {
     val remainingMs = (expiresAt - System.currentTimeMillis()).coerceAtMost(MAX_LIFETIME_MS)
     val wasActive = prefs.getBoolean("lastActive", false)
     prefs.edit().putBoolean("lastActive", active).apply()
-    if (remainingMs <= 0 || !prefs.getBoolean("ongoing", false)) {
+    val ongoingEnabled = prefs.getBoolean("ongoing", false)
+    val pinnedPaths = readPinnedPaths(prefs)
+    if (!ongoingEnabled && pinnedPaths.isNotEmpty()) {
+      // Only allow relay updates whose focal thread is explicitly pinned to the island.
+      if (data["activity_path"] !in pinnedPaths) return
+    }
+    if (remainingMs <= 0 || (!ongoingEnabled && pinnedPaths.isEmpty())) {
       cancelActivity(context)
       prefs.edit().putBoolean("dismissed", false).apply()
       return
@@ -357,7 +447,7 @@ object AgentNotifications {
     presentation.applyTo(builder, context)
     val action = presentation.action
     if (action != null && openThread != null) builder.addAction(0, action, openThread)
-    if (ongoing) builder.addAction(0, "Dismiss", dismissIntent)
+    if (ongoing) builder.addAction(0, presentation.dismissLabel, dismissIntent)
     manager(context).notify(ACTIVITY_TAG, ACTIVITY_ID, builder.build())
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
       // Notification timeouts were added in API 26. One inexact alarm also

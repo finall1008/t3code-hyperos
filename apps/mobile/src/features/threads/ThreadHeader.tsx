@@ -8,6 +8,7 @@ import {
   threadTitleActions,
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
@@ -25,6 +26,12 @@ import { useThreadListActions } from "../home/useThreadListActions";
 import { CustomSnoozeSheet } from "./CustomSnoozeSheet";
 import { useThreadListNow } from "./use-thread-list-now";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { supportsAndroidPinnedIsland } from "../agent-awareness/androidNotifications";
+import {
+  isThreadPinnedToIsland,
+  pinnedIslandPathsAtom,
+  toggleThreadOnSuperIsland,
+} from "../agent-awareness/pinnedIslandThreads";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu, AppBarMenuItem } from "../../components/ui/AppBar.types";
@@ -65,6 +72,24 @@ export function ThreadHeader(props: {
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const thread = !denied && serverConfig ? props.thread : undefined;
+  const pinnedIslandPaths = useAtomValue(pinnedIslandPathsAtom);
+  const islandSupported = supportsAndroidPinnedIsland();
+  const islandTarget = props.thread;
+  const pinnedToIsland =
+    islandSupported && islandTarget !== undefined
+      ? isThreadPinnedToIsland(pinnedIslandPaths, islandTarget.environmentId, islandTarget.id)
+      : false;
+  const threadStatus = islandTarget ? resolveThreadListStatus(islandTarget) : null;
+  const showIslandToolbarAction =
+    islandSupported &&
+    islandTarget !== undefined &&
+    (pinnedToIsland ||
+      threadStatus === "approval" ||
+      threadStatus === "input" ||
+      threadStatus === "request" ||
+      threadStatus === "preparing" ||
+      threadStatus === "working" ||
+      threadStatus === "waiting");
   const triage = useThreadListActions();
   const [customFor, setCustomFor] = useState<string | null>(null);
   const listNow = useThreadListNow(thread ? [thread] : []);
@@ -115,10 +140,29 @@ export function ThreadHeader(props: {
           : { title: gt({ context: "verb, thread action" })`Settle`, icon: "checkmark" };
     titleMenu.push({ id, ...action, onPress: () => void triage[id](thread) });
   }
+  if (islandSupported && islandTarget) {
+    titleMenu.push({
+      id: pinnedToIsland ? "unpin-super-island" : "pin-super-island",
+      title: pinnedToIsland ? gt`Remove from Super Island` : gt`Pin to Super Island`,
+      icon: pinnedToIsland ? "bolt.circle.fill" : "bolt.circle",
+      selected: pinnedToIsland,
+      onPress: () => void toggleThreadOnSuperIsland(islandTarget),
+    });
+  }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (showIslandToolbarAction && islandTarget) {
+    actions.push({
+      id: "super-island",
+      accessibilityLabel: pinnedToIsland ? gt`Remove from Super Island` : gt`Pin to Super Island`,
+      icon: pinnedToIsland ? "bolt.circle.fill" : "bolt.circle",
+      selected: pinnedToIsland,
+      separateBackground: false,
+      onPress: () => void toggleThreadOnSuperIsland(islandTarget),
+    });
+  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,

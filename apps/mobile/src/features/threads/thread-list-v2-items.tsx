@@ -20,6 +20,12 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { threadArrangementOpenAtom } from "../../state/thread-order";
 import { staleThreadRowEnvironmentIdsAtom, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { supportsAndroidPinnedIsland } from "../agent-awareness/androidNotifications";
+import {
+  isThreadPinnedToIsland,
+  pinnedIslandPathsAtom,
+  toggleThreadOnSuperIsland,
+} from "../agent-awareness/pinnedIslandThreads";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
 import type { ThreadMoveDestination } from "./threadOrder";
 import type {
@@ -1740,6 +1746,22 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
+  const pinnedToIsland = useAtomValue(
+    pinnedIslandPathsAtom,
+    (paths) =>
+      supportsAndroidPinnedIsland() &&
+      isThreadPinnedToIsland(paths, thread.environmentId, thread.id),
+  );
+  const islandMenuItems = useMemo<MenuAction[]>(() => {
+    if (!supportsAndroidPinnedIsland()) return [];
+    return [
+      {
+        id: "super-island",
+        title: pinnedToIsland ? gt`Remove from Super Island` : gt`Pin to Super Island`,
+        image: "bolt.circle",
+      },
+    ];
+  }, [gt, pinnedToIsland]);
   const groupMenuItems = useMemo<MenuAction[]>(() => {
     if (props.canGroupThreads !== true) return [];
     const joinable = (props.threadGroups ?? []).filter((group) => group.id !== thread.group?.id);
@@ -1805,6 +1827,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       title: m(action.title),
     });
     const quickTail: MenuAction[] = [
+      ...islandMenuItems,
       ...(onStartMultiSelect
         ? [
             {
@@ -1953,6 +1976,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     canMoveWorkspace,
     canTurnIntoProject,
     groupMenuItems,
+    islandMenuItems,
     onStartMultiSelect,
     thread.runtime,
     canUnsettle,
@@ -1971,6 +1995,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       if (nativeEvent.event === "select") {
         onStartMultiSelect?.(thread);
+        return;
+      }
+      if (nativeEvent.event === "super-island") {
+        void toggleThreadOnSuperIsland(thread);
         return;
       }
       if (nativeEvent.event === "new-thread-on-branch") onNewThreadOnBranch(thread);
