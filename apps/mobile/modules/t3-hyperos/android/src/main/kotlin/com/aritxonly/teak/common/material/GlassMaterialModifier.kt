@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
+import kotlin.math.round
 import com.aritxonly.teak.common.material.TeakMaterialSpec
 import com.aritxonly.teak.common.material.advancedTextureBlur
 import com.aritxonly.teak.common.material.rememberBlurColors
@@ -231,28 +232,36 @@ private fun Modifier.glassOpticalBackdrop(
         } else {
             0f
         }
-        // Native BlurEffect does not reserve sampling padding (unlike MIUIX blur()).
-        // Keep its full kernel and the refracted samples inside the recorded backdrop.
-        val effectPaddingPx = glassEffectPadding(
-            blurRadiusX, blurRadiusY, postBlurRadiusPx,
-            refraction.amount.toPx() * interaction.refractionScale.coerceAtLeast(0f),
-            refraction.chromaticAberration.toPx(),
-        )
         // 0.9.5 会按可用背景逐边夹 padding，而 shader 只有一个对称的 content_origin；
         // 贴近屏幕边缘的控件会因此采样偏移，出现半圆分界或方角接缝。这里不再申请扩层，
         // 折射直接钳在内容区内，牺牲一点边缘折射换取轮廓稳定。
         padding = 0f
+        // Downscale the blurred optical backdrop up to 2x on high-DPI screens: DrawBackdropNode
+        // records mainLayer directly at 1/ds without extra cascade layers and bilinearly upscales it.
+        val ds = if (size.width >= 64f && size.height >= 64f) {
+            when {
+                density >= 2.5f -> 2f
+                density >= 1.75f -> 1.5f
+                else -> 1f
+            }
+        } else {
+            1f
+        }
+        downscaleFactor = ds
+        val invDs = 1f / ds
+        val scaledBlurX = blurRadiusX * invDs
+        val scaledBlurY = blurRadiusY * invDs
 
         colorControls(
             brightness = material.blurBrightness,
             contrast = material.blurContrast,
             saturation = material.blurSaturation,
         )
-        if (blurRadiusX > 0f || blurRadiusY > 0f) {
+        if (scaledBlurX > 0f || scaledBlurY > 0f) {
             effect(
                 BlurEffect(
-                    radiusX = blurRadiusX,
-                    radiusY = blurRadiusY,
+                    radiusX = scaledBlurX,
+                    radiusY = scaledBlurY,
                     edgeTreatment = TileMode.Clamp,
                 ),
             )
@@ -263,20 +272,33 @@ private fun Modifier.glassOpticalBackdrop(
             uniformShaderName = "source",
         ) {
             val highlight = recipe.edgeOptics.highlightAlpha(isDark)
+            val scaledW = if (ds > 1f) {
+                round(size.width.toInt() / ds).coerceAtLeast(1f)
+            } else {
+                size.width
+            }
+            val scaledH = if (ds > 1f) {
+                round(size.height.toInt() / ds).coerceAtLeast(1f)
+            } else {
+                size.height
+            }
             setFloatUniform("content_origin", 0f, 0f)
-            setFloatUniform("content_size", size.width, size.height)
+            setFloatUniform("content_size", scaledW, scaledH)
             setFloatUniform(
                 "corner_radius",
-                recipe.geometry.cornerRadius?.toPx() ?: (size.height / 2f),
+                (recipe.geometry.cornerRadius?.toPx() ?: (size.height / 2f)) * invDs,
             )
-            setFloatUniform("refraction_height", refraction.height.toPx())
-            setFloatUniform("highlight_width", recipe.edgeOptics.rimWidth.toPx())
+            setFloatUniform("refraction_height", refraction.height.toPx() * invDs)
+            setFloatUniform(
+                "highlight_width",
+                (recipe.edgeOptics.rimWidth.toPx() * invDs).coerceAtLeast(0.5f),
+            )
             setFloatUniform(
                 "refraction_amount",
-                refraction.amount.toPx() * interaction.refractionScale.coerceAtLeast(0f),
+                refraction.amount.toPx() * interaction.refractionScale.coerceAtLeast(0f) * invDs,
             )
             setFloatUniform("depth_effect", refraction.depthEffect.coerceIn(0f, 1f))
-            setFloatUniform("chromatic_aberration", refraction.chromaticAberration.toPx())
+            setFloatUniform("chromatic_aberration", refraction.chromaticAberration.toPx() * invDs)
             setFloatUniform("noise_coefficient", material.noiseCoefficient.coerceAtLeast(0f))
             setFloatUniform(
                 "highlight_alpha",
@@ -287,11 +309,13 @@ private fun Modifier.glassOpticalBackdrop(
                 recipe.edgeOptics.highlightGray.coerceIn(0f, 1f),
             )
         }
-        if (postBlurRadiusPx > 0f) {
+        val scaledPostBlurPx = postBlurRadiusPx * invDs
+        // Bilinear upscaling from >=1.5x supplies equivalent softening for sub-1px post-blur radii.
+        if (scaledPostBlurPx > 0f && !(ds >= 1.5f && scaledPostBlurPx < 1f)) {
             effect(
                 BlurEffect(
-                    radiusX = postBlurRadiusPx,
-                    radiusY = postBlurRadiusPx,
+                    radiusX = scaledPostBlurPx,
+                    radiusY = scaledPostBlurPx,
                     edgeTreatment = TileMode.Clamp,
                 ),
             )

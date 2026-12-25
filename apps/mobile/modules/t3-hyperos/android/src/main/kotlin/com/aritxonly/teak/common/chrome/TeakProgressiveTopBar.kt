@@ -39,7 +39,11 @@ import androidx.compose.ui.unit.dp
 import com.aritxonly.teak.common.material.LocalTeakBackdrop
 import com.aritxonly.teak.common.material.LocalTeakMaterialSpec
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.progressiveBlur
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
+import top.yukonga.miuix.kmp.blur.runtimeShaderEffect
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -275,14 +279,24 @@ private fun ProgressiveTopBarBackground(
         return
     }
     val usesBackdrop = advancedMaterial.enabled && backdrop != null
-    val materialLayer = if (usesBackdrop) Modifier.progressiveTopBarEdgeLayer(materialProgress)
-        else Modifier.graphicsLayer { alpha = materialProgress.value.coerceIn(0f, 1f) }
+    val shaderEdgeFade = usesBackdrop && isRuntimeShaderSupported()
+    val materialLayer = if (usesBackdrop && !shaderEdgeFade) {
+        Modifier.progressiveTopBarEdgeLayer(materialProgress)
+    } else {
+        Modifier.graphicsLayer { alpha = materialProgress.value.coerceIn(0f, 1f) }
+    }
     Box(modifier.then(materialLayer)) {
         if (usesBackdrop) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .progressiveTopBarBackdrop(requireNotNull(backdrop)),
+                    .then(
+                        if (shaderEdgeFade) {
+                            Modifier.progressiveTopBarBackdropWithEdgeFade(requireNotNull(backdrop))
+                        } else {
+                            Modifier.progressiveTopBarBackdrop(requireNotNull(backdrop))
+                        },
+                    ),
             )
         }
         Box(
@@ -300,6 +314,49 @@ private fun ProgressiveTopBarBackground(
         )
     }
 }
+
+private const val ProgressiveTopBarEdgeFadeShaderKey = "teak_top_bar_edge_fade_v1"
+
+private const val ProgressiveTopBarEdgeFadeShader = """
+    uniform shader source;
+    uniform float fade_start;
+    uniform float fade_end;
+    half4 main(float2 position) {
+        half4 color = source.eval(position);
+        float alpha = 1.0 - smoothstep(fade_start, fade_end, position.y);
+        return color * half(alpha);
+    }
+"""
+
+private fun Modifier.progressiveTopBarBackdropWithEdgeFade(backdrop: Backdrop): Modifier =
+    drawBackdrop(
+        backdrop = backdrop,
+        shape = { RectangleShape },
+        progressiveGradient = TeakBarProgressiveBlur,
+        effects = {
+            val radiusPx = ProgressiveTopBarBlurRadiusDp * density
+            progressiveBlur(
+                radiusX = radiusPx,
+                radiusY = radiusPx,
+                gradient = TeakBarProgressiveBlur,
+            )
+            val ds = downscaleFactor.coerceAtLeast(1f)
+            // ProgressiveBlur.Top has full blur at y=0, so top padding equals `padding`.
+            val contentTop = padding / ds
+            val contentHeight = size.height / ds
+            runtimeShaderEffect(
+                key = ProgressiveTopBarEdgeFadeShaderKey,
+                shaderString = ProgressiveTopBarEdgeFadeShader,
+                uniformShaderName = "source",
+            ) {
+                setFloatUniform(
+                    "fade_start",
+                    contentTop + contentHeight * ProgressiveTopBarEdgeFadeStart,
+                )
+                setFloatUniform("fade_end", contentTop + contentHeight)
+            }
+        },
+    )
 
 private fun Modifier.progressiveTopBarBackdrop(backdrop: Backdrop): Modifier = progressiveTextureBlur(
     backdrop = backdrop,

@@ -50,7 +50,9 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();
   const scrollState = useRef({ anchor: 0, expanded: true });
+  const fabScrollActive = !props.disabled && !floatingTabsEnabled && !props.sidebar;
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!fabScrollActive) return;
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const next = updateFabScroll(
       scrollState.current,

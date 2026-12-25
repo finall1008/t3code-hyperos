@@ -4233,6 +4233,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastIsAtEndRef = useRef<boolean | null>(null);
   const reportMetrics = (ready: boolean) => {
     const state = listRef.current?.getState();
     if (!state) return;
@@ -4245,7 +4246,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     }
     // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
     // user leaving the end; only a scroll away stops end following.
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
+    const nextAtEnd = settling || state.isAtEnd || state.isFollowingEnd;
+    if (lastIsAtEndRef.current !== nextAtEnd) {
+      lastIsAtEndRef.current = nextAtEnd;
+      onIsAtEndChange?.(nextAtEnd);
+    }
   };
   const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
   const historyAutoLoadRef = useRef<ThreadHistoryAutoLoadState>(
@@ -4509,9 +4514,20 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       }
     });
   });
+  const lastHeaderScrolledRef = useRef<{
+    readonly overlay: typeof headerOverlay;
+    readonly scrolled: boolean;
+  } | null>(null);
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { nativeEvent } = event;
-    headerOverlay?.onScrolledChange(nativeEvent.contentOffset.y > 4);
+    if (headerOverlay) {
+      const nextScrolled = nativeEvent.contentOffset.y > 4;
+      const prev = lastHeaderScrolledRef.current;
+      if (prev === null || prev.overlay !== headerOverlay || prev.scrolled !== nextScrolled) {
+        lastHeaderScrolledRef.current = { overlay: headerOverlay, scrolled: nextScrolled };
+        headerOverlay.onScrolledChange(nextScrolled);
+      }
+    }
     reportHeaderMaterialVisibility(
       nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
     );

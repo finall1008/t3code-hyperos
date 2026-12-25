@@ -2,7 +2,7 @@ package com.aritxonly.teak.common.material
 
 // The circular lens profile and rounded-rectangle SDF approach are informed by
 // Kyant0/AndroidLiquidGlass (Apache-2.0): https://github.com/Kyant0/AndroidLiquidGlass
-internal const val GlassRefractionShaderKey = "deadliner_glass_capsule_lens_v4"
+internal const val GlassRefractionShaderKey = "deadliner_glass_capsule_lens_v5"
 
 internal const val GlassRefractionShader = """
     uniform shader source;
@@ -39,10 +39,6 @@ internal const val GlassRefractionShader = """
         return 1.0 - sqrt(max(1.0 - x * x, 0.0));
     }
 
-    float random(float2 coord, float seed) {
-        return fract(sin(dot(coord, float2(6.9898 + seed, 78.233))) * (43734.5453 + seed));
-    }
-
     half4 main(float2 position) {
         float2 halfSize = content_size * 0.5;
         float2 center = content_origin + halfSize;
@@ -50,41 +46,50 @@ internal const val GlassRefractionShader = """
         float radius = clamp(corner_radius, 0.0, min(halfSize.x, halfSize.y));
         float signedDistance = roundedRectSdf(centered, halfSize, radius);
         float innerDepth = max(-signedDistance, 0.0);
-        float lensProgress = 1.0 - innerDepth / max(refraction_height, 0.001);
-        float lens = circularLens(lensProgress);
+        float edgeWidth = max(0.5, highlight_width);
 
-        float gradientRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-        float2 normal = roundedRectGradient(centered, halfSize, gradientRadius);
-        float2 radial = centered / max(length(centered), 0.001);
-        normal = normalize(normal + radial * depth_effect + float2(0.0001));
+        half4 color;
+        if (innerDepth >= refraction_height && innerDepth >= edgeWidth) {
+            color = source.eval(position);
+        } else {
+            float lensProgress = 1.0 - innerDepth / max(refraction_height, 0.001);
+            float lens = circularLens(lensProgress);
 
-        float2 sampleMin = content_origin + float2(0.5);
-        float2 sampleMax = content_origin + content_size - float2(0.5);
-        float2 refractedPosition = clamp(
-            position - normal * refraction_amount * lens,
-            sampleMin,
-            sampleMax
-        );
-        float2 dispersion = normal * chromatic_aberration * lens;
-        half4 color = source.eval(refractedPosition);
-        if (chromatic_aberration > 0.001) {
-            half4 redSample = source.eval(clamp(refractedPosition - dispersion, sampleMin, sampleMax));
-            half4 blueSample = source.eval(clamp(refractedPosition + dispersion, sampleMin, sampleMax));
-            color.r = redSample.r;
-            color.b = blueSample.b;
+            float gradientRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+            float2 normal = roundedRectGradient(centered, halfSize, gradientRadius);
+            float2 radial = centered / max(length(centered), 0.001);
+            normal = normalize(normal + radial * depth_effect + float2(0.0001));
+
+            float2 sampleMin = content_origin + float2(0.5);
+            float2 sampleMax = content_origin + content_size - float2(0.5);
+            float2 refractedPosition = clamp(
+                position - normal * refraction_amount * lens,
+                sampleMin,
+                sampleMax
+            );
+            color = source.eval(refractedPosition);
+            if (chromatic_aberration > 0.001 && lens > 0.001) {
+                float2 dispersion = normal * chromatic_aberration * lens;
+                half4 redSample = source.eval(clamp(refractedPosition - dispersion, sampleMin, sampleMax));
+                half4 blueSample = source.eval(clamp(refractedPosition + dispersion, sampleMin, sampleMax));
+                color.r = redSample.r;
+                color.b = blueSample.b;
+            }
+
+            if (innerDepth < edgeWidth && highlight_alpha > 0.001) {
+                float rim = 1.0 - smoothstep(0.0, edgeWidth, innerDepth);
+                float d = dot(normal, float2(-0.5774647, -0.8164156));
+                float d2 = d * d;
+                float edgeLight = highlight_alpha * rim * (0.30 + d2 * d2 * 0.70);
+                color.rgb = mix(color.rgb, half3(highlight_gray), half(edgeLight));
+            }
         }
 
-        float edgeWidth = max(0.5, highlight_width);
-        float rim = 1.0 - smoothstep(0.0, edgeWidth, innerDepth);
-        float2 lightDirection = normalize(float2(-0.58, -0.82));
-        float directional = pow(abs(dot(normal, lightDirection)), 4.0);
-        float edgeLight = highlight_alpha * rim * (0.30 + directional * 0.70);
-        color.rgb = mix(color.rgb, half3(highlight_gray), half(edgeLight));
-
         if (noise_coefficient > 0.0) {
-            color.r += half((random(position, 0.0) - 0.5) * noise_coefficient);
-            color.g += half((random(position, 1.0) - 0.5) * noise_coefficient);
-            color.b += half((random(position, 2.0) - 0.5) * noise_coefficient);
+            float3 p3 = fract(float3(position.xyx) * float3(0.1031, 0.1030, 0.0973));
+            p3 += dot(p3, p3.yxz + 33.33);
+            float3 n = (fract((p3.xxy + p3.yzz) * p3.zyx) - 0.5) * noise_coefficient;
+            color.rgb += half3(n);
         }
         return color;
     }

@@ -121,6 +121,10 @@ export function PullRequestsScreen(
   const bottomSafeArea =
     Platform.OS === "ios" ? (columnSafeBottom ?? insets.bottom) : insets.bottom;
   const listRef = useRef<LegendListRef>(null);
+  const lastHeaderScrolledRef = useRef<{
+    readonly overlay: typeof headerOverlay;
+    readonly scrolled: boolean;
+  } | null>(null);
   const [initialScrollOffset] = useState(() => workspace.getScrollOffset("pullRequests"));
   useSearchScrollRestoration(tab.searchMode, () => {
     void listRef.current?.scrollToOffset({
@@ -339,11 +343,16 @@ export function PullRequestsScreen(
           paddingBottom: Math.max(bottomSafeArea, workspace.bottomClearance),
         }}
         onScroll={(event) => {
-          headerOverlay?.onScrolledChange(event.nativeEvent.contentOffset.y > 4);
-          workspace.recordScrollOffset(
-            "pullRequests",
-            Math.max(0, event.nativeEvent.contentOffset.y + contentTopInset),
-          );
+          const y = event.nativeEvent.contentOffset.y;
+          if (headerOverlay) {
+            const nextScrolled = y > 4;
+            const prev = lastHeaderScrolledRef.current;
+            if (prev === null || prev.overlay !== headerOverlay || prev.scrolled !== nextScrolled) {
+              lastHeaderScrolledRef.current = { overlay: headerOverlay, scrolled: nextScrolled };
+              headerOverlay.onScrolledChange(nextScrolled);
+            }
+          }
+          workspace.recordScrollOffset("pullRequests", Math.max(0, y + contentTopInset));
         }}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"

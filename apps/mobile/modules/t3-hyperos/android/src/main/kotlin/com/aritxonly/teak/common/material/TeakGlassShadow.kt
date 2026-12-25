@@ -148,7 +148,14 @@ internal fun Modifier.drawTeakGlassShadow(
 ): Modifier {
     val tokens = teakGlassShadowTokens(isDark, useOfficialMiuixGlass, profile, preset)
     val resolvedAlpha = alpha.coerceIn(0f, 1f)
-    return dropShadow(
+    if (resolvedAlpha <= 0.001f) return this
+    val skipSubtleEdge = tokens.edgeAlpha < 0.015f
+    val outerAlpha = if (skipSubtleEdge) {
+        (tokens.outerAlpha + tokens.edgeAlpha * 0.5f).coerceAtMost(1f)
+    } else {
+        tokens.outerAlpha
+    }
+    val twoLobe = dropShadow(
         shape = shape,
         shadow = Shadow(
             radius = tokens.ambientRadius,
@@ -164,9 +171,11 @@ internal fun Modifier.drawTeakGlassShadow(
             spread = tokens.outerSpread,
             offset = tokens.offset,
             color = Color.Black,
-            alpha = tokens.outerAlpha * resolvedAlpha,
+            alpha = outerAlpha * resolvedAlpha,
         ),
-    ).dropShadow(
+    )
+    if (skipSubtleEdge) return twoLobe
+    return twoLobe.dropShadow(
         shape = shape,
         shadow = Shadow(
             radius = tokens.edgeRadius,

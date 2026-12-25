@@ -41,7 +41,10 @@ import {
   type NativeSyntheticEvent,
 } from "react-native";
 import { NativeScrollViewMarker as ScrollViewMarker } from "../../native/NativeScrollViewMarker";
-import { largeTitleCollapseStyle } from "../../components/ui/ScreenLargeTitle";
+import {
+  LARGE_TITLE_COLLAPSE_DISTANCE,
+  largeTitleCollapseStyle,
+} from "../../components/ui/ScreenLargeTitle";
 import { WorkspaceBrandTitle } from "../layout/workspace/WorkspaceBrandTitle";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
@@ -387,26 +390,67 @@ export function HomeScreen(props: HomeScreenProps) {
   };
   // Status-bar, accessibility and programmatic scrolls bypass the gate; activate visible rows after settling.
   const activationTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastScrollAtRef = useRef(0);
+  const lastTitleScrollYRef = useRef<{
+    readonly target: Animated.Value;
+    readonly value: number;
+  } | null>(null);
+  const lastHeaderScrolledRef = useRef<{
+    readonly overlay: typeof headerOverlay;
+    readonly tabActive: boolean;
+    readonly scrolled: boolean;
+  } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the row activation timer on unmount
   useEffect(() => () => clearTimeout(activationTimerRef.current), []);
   const hasSearchQuery = props.searchQuery.trim().length > 0;
+  const scheduleRowActivation = () => {
+    lastScrollAtRef.current = Date.now();
+    if (activationTimerRef.current !== undefined) return;
+    const poll = () => {
+      const remaining = 200 - (Date.now() - lastScrollAtRef.current);
+      if (remaining > 16) {
+        activationTimerRef.current = setTimeout(poll, remaining);
+        return;
+      }
+      activationTimerRef.current = undefined;
+      activateVisibleRows(listRef.current?.getState().data ?? []);
+    };
+    activationTimerRef.current = setTimeout(poll, 200);
+  };
   const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    props.largeTitle?.scrollY.setValue(event.nativeEvent.contentOffset.y);
+    const rawY = event.nativeEvent.contentOffset.y;
+    if (props.largeTitle) {
+      const clampedY = Math.max(0, Math.min(rawY, LARGE_TITLE_COLLAPSE_DISTANCE));
+      const prev = lastTitleScrollYRef.current;
+      if (prev === null || prev.target !== props.largeTitle.scrollY || prev.value !== clampedY) {
+        lastTitleScrollYRef.current = { target: props.largeTitle.scrollY, value: clampedY };
+        props.largeTitle.scrollY.setValue(clampedY);
+      }
+    }
     onFabScroll?.(event);
-    headerOverlay?.onScrolledChange(event.nativeEvent.contentOffset.y > 4);
+    if (headerOverlay) {
+      const nextScrolled = rawY > 4;
+      const prev = lastHeaderScrolledRef.current;
+      if (
+        prev === null ||
+        prev.overlay !== headerOverlay ||
+        prev.tabActive !== tabActive ||
+        prev.scrolled !== nextScrolled
+      ) {
+        lastHeaderScrolledRef.current = {
+          overlay: headerOverlay,
+          tabActive,
+          scrolled: nextScrolled,
+        };
+        headerOverlay.onScrolledChange(nextScrolled);
+      }
+    }
     // A shrinking result list clamps the offset; keep the pre-search position for the list's remount.
     if (!hasSearchQuery) {
-      workspace?.recordScrollOffset(
-        "threads",
-        Math.max(0, event.nativeEvent.contentOffset.y + contentTopInset),
-      );
+      workspace?.recordScrollOffset("threads", Math.max(0, rawY + contentTopInset));
       if (Platform.OS === "android") scrollAnchor.record(listRef.current?.getState());
     }
-    clearTimeout(activationTimerRef.current);
-    activationTimerRef.current = setTimeout(
-      () => activateVisibleRows(listRef.current?.getState().data ?? []),
-      200,
-    );
+    scheduleRowActivation();
   };
   const trackListTouches = (event: GestureResponderEvent, started: boolean) => {
     const { changedTouches, touches } = event.nativeEvent;

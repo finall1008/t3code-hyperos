@@ -3,7 +3,7 @@ import {
   cloneElement,
   isValidElement,
   useMemo,
-  useRef,
+  useState,
   type ComponentProps,
   type ReactElement,
 } from "react";
@@ -42,63 +42,81 @@ const ThemedMenuView = withUniwind(
   },
 );
 
+function createLongPressMenuState() {
+  let isPreparing = false;
+  let isOpen = false;
+  let suppressPress = false;
+  let pendingPress: (() => void) | null = null;
+  return {
+    handleTouchStart: (
+      event: Parameters<NonNullable<PressableProps["onTouchStart"]>>[0],
+      forward?: PressableProps["onTouchStart"],
+    ) => {
+      // onPressIn can repeat within one gesture when a finger leaves and re-enters the row.
+      isPreparing = false;
+      suppressPress = isOpen;
+      pendingPress = null;
+      forward?.(event);
+    },
+    handlePress: (
+      event: Parameters<NonNullable<PressableProps["onPress"]>>[0],
+      forward?: PressableProps["onPress"],
+    ) => {
+      // Accessibility clicks lack touch identifiers and must ignore previous touch cancellation.
+      const isTouch = typeof event.nativeEvent.identifier === "number";
+      if (isTouch ? suppressPress : isOpen) {
+        return;
+      }
+      if (isTouch && isPreparing) {
+        // A release can precede native display; let UIKit's display/cancel callback decide its outcome.
+        event.persist();
+        pendingPress = () => forward?.(event);
+        return;
+      }
+      forward?.(event);
+    },
+    handleInteractionStart: (forward?: () => void) => {
+      isPreparing = true;
+      forward?.();
+    },
+    handleOpen: (forward?: () => void) => {
+      isPreparing = false;
+      isOpen = true;
+      suppressPress = true;
+      pendingPress = null;
+      forward?.();
+    },
+    handleClose: (forward?: () => void) => {
+      isPreparing = false;
+      isOpen = false;
+      // Keep cancellation through finger-up even if the menu dismisses first.
+      const press = pendingPress;
+      pendingPress = null;
+      forward?.();
+      if (!suppressPress) {
+        press?.();
+      }
+    },
+  };
+}
+
 export function Menu(props: MenuProps) {
   const { themeAppearance } = useAppearancePreferences();
   const isDarkMode = themeAppearance === "dark";
-  const menuPress = useRef({ isPreparing: false, isOpen: false, suppressPress: false });
-  const pendingPress = useRef<(() => void) | null>(null);
+  const [longPressMenu] = useState(createLongPressMenuState);
 
   const { className: _className, ...menuProps } = props;
   let children = menuProps.children;
   if (props.shouldOpenOnLongPress && isValidElement(children)) {
     const child = children as ReactElement<Pick<PressableProps, "onTouchStart" | "onPress">>;
-    /* oxlint-disable react/refs -- Cloning the trigger installs event callbacks; the refs are accessed when those callbacks run. */
     children = cloneElement(child, {
-      onTouchStart: (event) => {
-        // onPressIn can repeat within one gesture when a finger leaves and re-enters the row.
-        menuPress.current.isPreparing = false;
-        menuPress.current.suppressPress = menuPress.current.isOpen;
-        pendingPress.current = null;
-        child.props.onTouchStart?.(event);
-      },
-      onPress: (event) => {
-        // Accessibility clicks lack touch identifiers and must ignore previous touch cancellation.
-        const isTouch = typeof event.nativeEvent.identifier === "number";
-        if (isTouch ? menuPress.current.suppressPress : menuPress.current.isOpen) {
-          return;
-        }
-        if (isTouch && menuPress.current.isPreparing) {
-          // A release can precede native display; let UIKit's display/cancel callback decide its outcome.
-          event.persist();
-          pendingPress.current = () => child.props.onPress?.(event);
-          return;
-        }
-        child.props.onPress?.(event);
-      },
+      onTouchStart: (event) => longPressMenu.handleTouchStart(event, child.props.onTouchStart),
+      onPress: (event) => longPressMenu.handlePress(event, child.props.onPress),
     });
-    /* oxlint-enable react/refs */
-    menuProps.onMenuInteractionStart = () => {
-      menuPress.current.isPreparing = true;
-      props.onMenuInteractionStart?.();
-    };
-    menuProps.onOpenMenu = () => {
-      menuPress.current.isPreparing = false;
-      menuPress.current.isOpen = true;
-      menuPress.current.suppressPress = true;
-      pendingPress.current = null;
-      props.onOpenMenu?.();
-    };
-    menuProps.onCloseMenu = () => {
-      menuPress.current.isPreparing = false;
-      menuPress.current.isOpen = false;
-      // Keep cancellation through finger-up even if the menu dismisses first.
-      const press = pendingPress.current;
-      pendingPress.current = null;
-      props.onCloseMenu?.();
-      if (!menuPress.current.suppressPress) {
-        press?.();
-      }
-    };
+    menuProps.onMenuInteractionStart = () =>
+      longPressMenu.handleInteractionStart(props.onMenuInteractionStart);
+    menuProps.onOpenMenu = () => longPressMenu.handleOpen(props.onOpenMenu);
+    menuProps.onCloseMenu = () => longPressMenu.handleClose(props.onCloseMenu);
   }
   const { onPressAction } = props;
   const probe = perfProbe;

@@ -1,4 +1,4 @@
-import { createContext, use, type ComponentProps } from "react";
+import { createContext, use, useState, type ComponentProps } from "react";
 import {
   Animated,
   Platform,
@@ -33,6 +33,20 @@ export const FloatingHeaderScrollContext = createContext<Animated.Value | null>(
  */
 export const ScreenScrollViewSurface = createContext<string | undefined>(undefined);
 
+function createOverlayScrollTracker() {
+  let lastOverlay: ScreenHeaderOverlay | null = null;
+  let lastScrolled: boolean | null = null;
+  return (overlay: ScreenHeaderOverlay | null, y: number) => {
+    if (!overlay) return;
+    const nextScrolled = y > 4;
+    if (lastOverlay !== overlay || lastScrolled !== nextScrolled) {
+      lastOverlay = overlay;
+      lastScrolled = nextScrolled;
+      overlay.onScrolledChange(nextScrolled);
+    }
+  };
+}
+
 export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
   const bottomInset = use(ScreenScrollViewBottomInset);
   const surface = use(ScreenScrollViewSurface);
@@ -54,8 +68,9 @@ export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
       {props.children}
     </>
   );
+  const [trackOverlayScroll] = useState(createOverlayScrollTracker);
   const reportScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    overlay?.onScrolledChange(event.nativeEvent.contentOffset.y > 4);
+    trackOverlayScroll(overlay, event.nativeEvent.contentOffset.y);
     props.onScroll?.(event);
   };
 

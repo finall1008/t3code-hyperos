@@ -8,11 +8,17 @@ import androidx.compose.material3.darkColorScheme as darkMaterialScheme
 import androidx.compose.material3.lightColorScheme as lightMaterialScheme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.delay
 import com.aritxonly.teak.common.chrome.LocalTopBarScrollProgress
 import com.aritxonly.teak.common.modal.AlertDialog as TeakAlertDialog
 import com.aritxonly.teak.common.modal.MiuixDialog as TeakMiuixDialog
@@ -47,6 +53,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -177,24 +184,42 @@ class T3HyperOSModule : Module() {
       Content { props ->
         HyperTheme(props.dark) {
           MaterialTheme(colorScheme = if (props.dark) darkMaterialScheme() else lightMaterialScheme()) {
-            HyperGlass {
+            // TeakTopGlassButton: the glass fades in over 300ms once content scrolls beneath;
+            // unrevealed buttons skip mounting the glass surface and backdrop listener entirely.
+            val revealState = animateFloatAsState(
+              targetValue = if (props.revealed) 1f else 0f,
+              animationSpec = tween(durationMillis = 300),
+              label = "hyper-glass-button-reveal",
+            )
+            val glassVisible by remember { derivedStateOf { revealState.value > 0.01f } }
+            HyperGlass(enabled = glassVisible) {
               val material = LocalTeakMaterialSpec.current
               val recipe = remember(material) { TeakGlassRecipes.floatingNavigation(material.fineTuning) }
-              // TeakTopGlassButton: the glass fades in over 300ms once content scrolls beneath.
-              val reveal by animateFloatAsState(
-                targetValue = if (props.revealed) 1f else 0f,
-                animationSpec = tween(durationMillis = 300),
-                label = "hyper-glass-button-reveal",
-              )
               Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                TeakGlassIconButton(
-                  onClick = { onPress(Unit) },
-                  enabled = props.enabled,
-                  size = props.size.dp,
-                  recipe = recipe,
-                  materialAlpha = reveal,
-                  materialAlphaProvider = { reveal },
-                ) {}
+                if (glassVisible) {
+                  TeakGlassIconButton(
+                    onClick = { onPress(Unit) },
+                    modifier = Modifier.graphicsLayer { alpha = revealState.value },
+                    enabled = props.enabled,
+                    size = props.size.dp,
+                    recipe = recipe,
+                    materialAlpha = 1f,
+                    materialAlphaProvider = null,
+                  ) {}
+                } else {
+                  val interactionSource = remember { MutableInteractionSource() }
+                  Box(
+                    Modifier
+                      .size(props.size.dp)
+                      .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = props.enabled,
+                        role = Role.Button,
+                        onClick = { onPress(Unit) },
+                      ),
+                  )
+                }
               }
             }
           }
@@ -208,7 +233,16 @@ class T3HyperOSModule : Module() {
       Content { props ->
         HyperTheme(props.dark) {
           MaterialTheme(colorScheme = if (props.dark) darkMaterialScheme() else lightMaterialScheme()) {
-            HyperGlass {
+            val activeTarget = props.progress > 0.001
+            var backdropActive by remember { mutableStateOf(activeTarget) }
+            if (activeTarget) backdropActive = true
+            LaunchedEffect(activeTarget) {
+              if (!activeTarget && backdropActive) {
+                delay(320)
+                backdropActive = false
+              }
+            }
+            HyperGlass(enabled = backdropActive) {
               CompositionLocalProvider(LocalTopBarScrollProgress provides props.progress.toFloat()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
                   ProgressiveTopBarMaterial(
@@ -350,7 +384,15 @@ class T3HyperOSModule : Module() {
       Content { props ->
         HyperTheme(props.dark) {
           MaterialTheme(colorScheme = if (props.dark) darkMaterialScheme() else lightMaterialScheme()) {
-            HyperWindowGlass {
+            var menuBackdropActive by remember { mutableStateOf(props.visible) }
+            if (props.visible) menuBackdropActive = true
+            LaunchedEffect(props.visible) {
+              if (!props.visible && menuBackdropActive) {
+                delay(520)
+                menuBackdropActive = false
+              }
+            }
+            HyperWindowGlass(enabled = menuBackdropActive) {
               val density = LocalDensity.current
               val anchor = with(density) {
                 Rect(
