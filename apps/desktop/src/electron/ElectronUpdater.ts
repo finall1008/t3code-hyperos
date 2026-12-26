@@ -18,6 +18,14 @@ import {
 } from "electron-updater";
 
 import { CLOSE_INHERITED_FDS_THEN_EXEC } from "./appImageRelaunch.ts";
+import {
+  cleanupStagedMacUpdate,
+  isMacAppDeveloperIdSigned,
+  resolveMacAppBundlePath,
+  spawnMacSwapAndRelaunch,
+  stageMacZipUpdate,
+  type StagedMacUpdate,
+} from "./macosAdhocUpdater.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
@@ -204,6 +212,56 @@ export class ElectronUpdater extends Context.Service<
   }
 >()("@t3tools/desktop/electron/ElectronUpdater") {}
 
+interface MacUpdaterInternals {
+  updateDownloaded: (
+    zipFileInfo: unknown,
+    event: { readonly downloadedFile: string },
+  ) => Promise<Array<string>>;
+  dispatchUpdateDownloaded: (event: { readonly downloadedFile: string }) => void;
+}
+
+const macAdhocUpdaterState: {
+  hooked: boolean;
+  downloadedZipPath: string | null;
+  targetAppPath: string | null;
+  staged: StagedMacUpdate | null;
+  inFlight: Promise<StagedMacUpdate> | null;
+} = {
+  hooked: false,
+  downloadedZipPath: null,
+  targetAppPath: null,
+  staged: null,
+  inFlight: null,
+};
+
+const installMacAdhocUpdaterHook = () => {
+  if (macAdhocUpdaterState.hooked || !(autoUpdater instanceof MacUpdater)) return;
+  macAdhocUpdaterState.hooked = true;
+  const macUpdater = autoUpdater as unknown as MacUpdaterInternals;
+  const originalUpdateDownloaded = macUpdater.updateDownloaded.bind(macUpdater);
+  macUpdater.updateDownloaded = async (zipFileInfo, event) => {
+    const appBundlePath = resolveMacAppBundlePath(process.execPath);
+    if (appBundlePath !== null && !(await isMacAppDeveloperIdSigned(appBundlePath))) {
+      const previousStaged = macAdhocUpdaterState.staged;
+      macAdhocUpdaterState.staged = null;
+      macAdhocUpdaterState.inFlight = null;
+      macAdhocUpdaterState.downloadedZipPath = event.downloadedFile;
+      macAdhocUpdaterState.targetAppPath = appBundlePath;
+      await cleanupStagedMacUpdate(previousStaged);
+      macUpdater.dispatchUpdateDownloaded(event);
+      return [];
+    }
+    const previousStaged = macAdhocUpdaterState.staged;
+    macAdhocUpdaterState.downloadedZipPath = null;
+    macAdhocUpdaterState.targetAppPath = null;
+    macAdhocUpdaterState.staged = null;
+    macAdhocUpdaterState.inFlight = null;
+    await cleanupStagedMacUpdate(previousStaged);
+    return originalUpdateDownloaded(zipFileInfo, event);
+  };
+  // Hook lazily so importing ElectronUpdater in tests does not instantiate autoUpdater eagerly.
+};
+
 const prepareInstall = (() => {
   type Preparation = Deferred.Deferred<void, ElectronUpdaterQuitAndInstallError>;
   let current: Preparation | undefined;
@@ -214,6 +272,26 @@ const prepareInstall = (() => {
       isSilent: true,
       isForceRunAfter: true,
       cause,
+    });
+
+  const prepareAdhocMacInstall = () =>
+    Effect.tryPromise({
+      try: async () => {
+        if (macAdhocUpdaterState.staged) return;
+        const zipPath = macAdhocUpdaterState.downloadedZipPath;
+        const targetAppPath = macAdhocUpdaterState.targetAppPath;
+        if (!zipPath || !targetAppPath) {
+          throw new Error("The downloaded macOS update archive is unavailable.");
+        }
+        const pending =
+          macAdhocUpdaterState.inFlight ??
+          stageMacZipUpdate({ zipPath, targetAppPath }).finally(() => {
+            macAdhocUpdaterState.inFlight = null;
+          });
+        macAdhocUpdaterState.inFlight = pending;
+        macAdhocUpdaterState.staged = await pending;
+      },
+      catch: failure,
     });
 
   const start = () => {
@@ -258,11 +336,15 @@ const prepareInstall = (() => {
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
+      if (macAdhocUpdaterState.downloadedZipPath !== null) {
+        yield* prepareAdhocMacInstall();
+        return;
+      }
       if (!current && inFlight) yield* Deferred.await(inFlight).pipe(Effect.ignore);
       yield* Deferred.await(current ?? start());
     },
     Effect.timeoutOrElse({
-      duration: "45 seconds",
+      duration: "120 seconds",
       orElse: () => Effect.fail(failure(new Error("Timed out preparing the macOS update."))),
     }),
   );
@@ -322,6 +404,7 @@ export const make = ElectronUpdater.of({
     },
   ),
   checkForUpdates: Effect.fn("ElectronUpdater.checkForUpdates")(function (manualInstall) {
+    installMacAdhocUpdaterHook();
     const channel = autoUpdater.channel;
     return Effect.tryPromise({
       try: () => {
@@ -341,6 +424,7 @@ export const make = ElectronUpdater.of({
     }).pipe(Effect.asVoid);
   }),
   downloadUpdate: Effect.callback<void, ElectronUpdaterDownloadUpdateError>((resume) => {
+    installMacAdhocUpdaterHook();
     const channel = autoUpdater.channel;
     const token = new CancellationToken();
     const settled = Promise.try(() => autoUpdater.downloadUpdate(token)).then(
@@ -365,6 +449,32 @@ export const make = ElectronUpdater.of({
         const updater = autoUpdater as unknown as DebUpdaterInternals;
         return Effect.tryPromise({
           try: () => installDebInBackground(updater, isSilent, isForceRunAfter),
+          catch: (cause) =>
+            new ElectronUpdaterQuitAndInstallError({
+              channel,
+              isSilent,
+              isForceRunAfter,
+              cause,
+            }),
+        });
+      }
+      if (autoUpdater instanceof MacUpdater && macAdhocUpdaterState.staged !== null) {
+        const staged = macAdhocUpdaterState.staged;
+        macAdhocUpdaterState.staged = null;
+        return Effect.try({
+          try: () => {
+            spawnMacSwapAndRelaunch({
+              parentPid: process.pid,
+              targetAppPath: staged.targetAppPath,
+              stagedAppPath: staged.stagedAppPath,
+              stageDir: staged.stageDir,
+              relaunch: isForceRunAfter,
+            });
+            for (const window of Electron.BrowserWindow.getAllWindows()) {
+              if (!window.isDestroyed()) window.destroy();
+            }
+            Electron.app.exit(0);
+          },
           catch: (cause) =>
             new ElectronUpdaterQuitAndInstallError({
               channel,
