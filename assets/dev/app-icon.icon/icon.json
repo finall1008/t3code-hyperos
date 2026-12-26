@@ -1,45 +1,59 @@
 {
   "fill": {
-    "solid": "display-p3:0.00000,0.00000,0.00000,1.00000"
+    "automatic-gradient": "display-p3:0.94500,0.94500,0.93500,1.00000"
   },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "automatic-gradient": "display-p3:0.09500,0.09800,0.11200,1.00000"
+      }
+    }
+  ],
   "groups": [
     {
       "layers": [
         {
+          "fill": {
+            "solid": "display-p3:0.09412,0.09412,0.10588,1.00000"
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:0.96863,0.97255,0.98039,1.00000"
+              }
+            }
+          ],
           "glass": true,
-          "image-name": "text.svg",
-          "name": "Text",
+          "image-name": "prompt.svg",
+          "name": "Prompt",
           "position": {
-            "scale": 8.5,
+            "scale": 8.0,
             "translation-in-points": [0, 0]
           }
         },
         {
-          "glass": false,
-          "image-name": "annotations.svg",
-          "name": "Annotations",
-          "position": {
-            "scale": 8.5,
-            "translation-in-points": [0, 0]
-          }
-        },
-        {
+          "fill": {
+            "solid": "display-p3:1.00000,0.35294,0.12157,1.00000"
+          },
           "glass": true,
-          "image-name": "background.svg",
-          "name": "Background",
+          "image-name": "dot.svg",
+          "name": "Indicator",
           "position": {
-            "scale": 8.1,
+            "scale": 8.0,
             "translation-in-points": [0, 0]
           }
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.6
+        "opacity": 0.35
       },
+      "specular": true,
       "translucency": {
         "enabled": true,
-        "value": 0.2
+        "value": 0.45
       }
     }
   ],

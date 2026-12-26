@@ -2,9 +2,8 @@ import { NativeThemeHost } from "./NativeThemeHost.android";
 
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 
-import { msg, useGT } from "gt-react-native";
+import { useGT } from "gt-react-native";
 import { useSyncExternalStore } from "react";
-import { m } from "../../i18n/messages";
 import { HyperDialogView } from "../../native/HyperOS.android";
 import type { Alert, AlertButton } from "react-native";
 import type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
@@ -69,14 +68,7 @@ function getPresented() {
 }
 
 export function alert(...[title, message, buttons, options]: Parameters<typeof Alert.alert>): void {
-  const actions = buttons?.length ? buttons.slice(0, 3) : [{ text: m(msg("OK")) }];
-  const normalized = actions.map((action, index) =>
-    index === actions.length - 1 ? { ...action, text: action.text || m(msg("OK")) } : action,
-  );
-  submitRequest({
-    kind: "alert",
-    request: { title, message, buttons: normalized, options },
-  });
+  submitRequest({ kind: "alert", request: { title, message, buttons, options } });
 }
 
 export function choose(title: string, choices: readonly AlertButton[]): void {
@@ -86,7 +78,7 @@ export function choose(title: string, choices: readonly AlertButton[]): void {
       title,
       message: undefined,
       choiceList: true,
-      buttons: [...choices, { text: m(msg("Cancel")), style: "cancel" }],
+      buttons: [...choices],
       options: { cancelable: true },
     },
   });
@@ -122,7 +114,12 @@ export function Host() {
 
   // TeakUI's Miuix dialog carries every kind: alerts, confirmations, and text prompts.
   if (presented.kind === "alert") {
-    const buttons = presented.request.buttons ?? [{ text: gt`OK` }];
+    const rawButtons = presented.request.buttons;
+    const buttons: AlertButton[] = presented.request.choiceList
+      ? [...(rawButtons ?? []), { text: gt`Cancel`, style: "cancel" }]
+      : rawButtons?.length
+        ? rawButtons
+        : [{ text: gt`OK` }];
     return (
       <HyperDialogPresentation
         key={presented.id}

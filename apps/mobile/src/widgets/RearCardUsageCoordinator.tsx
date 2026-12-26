@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent } from "react";
 

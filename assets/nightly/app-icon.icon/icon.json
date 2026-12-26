@@ -1,89 +1,59 @@
 {
   "fill": {
-    "automatic-gradient": "display-p3:0.00000,0.00000,0.00000,1.00000"
+    "automatic-gradient": "display-p3:0.94500,0.94500,0.93500,1.00000"
   },
+  "fill-specializations": [
+    {
+      "appearance": "dark",
+      "value": {
+        "automatic-gradient": "display-p3:0.09500,0.09800,0.11200,1.00000"
+      }
+    }
+  ],
   "groups": [
     {
       "layers": [
         {
+          "fill": {
+            "solid": "display-p3:0.09412,0.09412,0.10588,1.00000"
+          },
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "display-p3:0.96863,0.97255,0.98039,1.00000"
+              }
+            }
+          ],
           "glass": true,
-          "image-name": "text.svg",
-          "name": "Text",
+          "image-name": "prompt.svg",
+          "name": "Prompt",
           "position": {
-            "scale": 8.5,
+            "scale": 8.0,
             "translation-in-points": [0, 0]
           }
         },
         {
-          "glass": false,
-          "image-name": "cloud-upper-right.svg",
-          "name": "Cloud Upper Right",
-          "opacity": 1,
-          "position": {
-            "scale": 15,
-            "translation-in-points": [387.9605131881942, -134.30064713259117]
-          }
-        },
-        {
-          "glass": false,
-          "image-name": "cloud-lower-left.svg",
-          "name": "Cloud Lower Left",
-          "position": {
-            "scale": 25,
-            "translation-in-points": [-309.63750000000005, 268.66077693836917]
-          }
-        },
-        {
+          "fill": {
+            "solid": "display-p3:1.00000,0.35294,0.12157,1.00000"
+          },
           "glass": true,
-          "hidden": false,
-          "image-name": "background.svg",
-          "name": "Background",
+          "image-name": "dot.svg",
+          "name": "Indicator",
           "position": {
-            "scale": 8.1,
-            "translation-in-points": [0, -2.171875]
+            "scale": 8.0,
+            "translation-in-points": [0, 0]
           }
         }
       ],
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.6
+        "opacity": 0.35
       },
+      "specular": true,
       "translucency": {
         "enabled": true,
-        "value": 0.2
-      }
-    },
-    {
-      "layers": [],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.2
-      }
-    },
-    {
-      "layers": [],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.2
-      }
-    },
-    {
-      "layers": [],
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.2
+        "value": 0.45
       }
     }
   ],

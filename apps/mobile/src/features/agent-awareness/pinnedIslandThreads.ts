@@ -1,13 +1,12 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import * as Haptics from "expo-haptics";
 import * as Notifications from "expo-notifications";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 import { Linking } from "react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   canPostAndroidPromotedNotifications,
@@ -113,11 +112,11 @@ export async function toggleThreadOnSuperIsland(
   }
   if (!permissions.granted) {
     Dialog.alert(
-      m(msg("Notification permission needed")),
-      m(msg("Enable notifications in system Settings to pin a thread to Super Island.")),
+      mSource(msg("Notification permission needed")),
+      mSource(msg("Enable notifications in system Settings to pin a thread to Super Island.")),
       [
-        { text: m(msg("Cancel")), style: "cancel" },
-        { text: m(msg("Open Settings")), onPress: () => void Linking.openSettings() },
+        { text: mSource(msg("Cancel")), style: "cancel" },
+        { text: mSource(msg("Open Settings")), onPress: () => void Linking.openSettings() },
       ],
     );
     return false;
@@ -133,16 +132,16 @@ export async function toggleThreadOnSuperIsland(
   ) {
     promptedLiveUpdateSettings = true;
     Dialog.alert(
-      m(msg("Enable Live Updates for Super Island")),
-      m(
+      mSource(msg("Enable Live Updates for Super Island")),
+      mSource(
         msg(
           "This thread is pinned as a notification. Allow Live Updates in system Settings to show it on Super Island.",
         ),
       ),
       [
-        { text: m(msg("Later")), style: "cancel" },
+        { text: mSource(msg("Later")), style: "cancel" },
         {
-          text: m(msg("Open Settings")),
+          text: mSource(msg("Open Settings")),
           onPress: () => {
             void openAndroidLiveUpdateSettings();
           },

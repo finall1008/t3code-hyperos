@@ -1,0 +1,441 @@
+/*
+ * macOS 26/27 Liquid Glass & Human Interface Guidelines skin.
+ * Scoped strictly to `html[data-macos-glass]` so web, Windows, Linux, and mobile are untouched.
+ */
+
+html[data-macos-glass] {
+  --macos-accent: #007aff;
+  --macos-accent-hover: #0066d6;
+  --macos-accent-soft: rgb(0 122 255 / 14%);
+  --macos-accent-soft-strong: rgb(0 122 255 / 20%);
+  --macos-accent-border: rgb(0 122 255 / 28%);
+  --macos-sidebar-inset: 10px;
+  --macos-sidebar-gap: 6px;
+  --macos-sidebar-radius: 16px;
+  --glass-blur: 28px;
+  --glass-saturation: 1.85;
+  --glass-opacity: 76%;
+  --macos-glass-rim-light:
+    inset 0 0 0 0.5px rgb(255 255 255 / 82%), inset 0 1px 0 0 rgb(255 255 255 / 72%),
+    0 0 0 0.5px rgb(0 0 0 / 8%);
+  --macos-glass-rim-dark:
+    inset 0 0 0 0.5px rgb(255 255 255 / 20%), inset 0 1px 0 0 rgb(255 255 255 / 15%),
+    0 0 0 0.5px rgb(0 0 0 / 48%);
+  --macos-pill-bg-light: rgb(255 255 255 / 72%);
+  --macos-pill-bg-dark: rgb(38 38 42 / 64%);
+  --macos-pill-shadow-light:
+    inset 0 1px 0 rgb(255 255 255 / 85%), inset 0 0 0 0.5px rgb(0 0 0 / 9%),
+    0 2px 10px rgb(0 0 0 / 7%);
+  --macos-pill-shadow-dark:
+    inset 0 1px 0 rgb(255 255 255 / 14%), inset 0 0 0 0.5px rgb(255 255 255 / 11%),
+    0 4px 16px rgb(0 0 0 / 34%);
+  --macos-sidebar-row-hover-light: rgb(0 0 0 / 5%);
+  --macos-sidebar-row-active-light: rgb(0 122 255 / 14%);
+  --macos-sidebar-row-hover-dark: rgb(255 255 255 / 7.5%);
+  --macos-sidebar-row-active-dark: rgb(10 132 255 / 26%);
+  -webkit-font-smoothing: antialiased;
+}
+
+html[data-macos-glass].dark {
+  --macos-accent: #0a84ff;
+  --macos-accent-hover: #409cff;
+  --macos-accent-soft: rgb(10 132 255 / 22%);
+  --macos-accent-soft-strong: rgb(10 132 255 / 30%);
+  --macos-accent-border: rgb(10 132 255 / 44%);
+  --glass-blur: 30px;
+  --glass-saturation: 1.75;
+  --glass-opacity: 72%;
+}
+
+/* Keep the root canvas transparent so AppKit's cutout backdrop + NSGlassEffectView show through. */
+html[data-macos-glass],
+html[data-macos-glass] body,
+html[data-macos-glass] #root,
+html[data-macos-glass] [data-slot="sidebar-wrapper"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Keep the main workspace canvas crisp and opaque beside the floating Liquid Glass sidebar. */
+html[data-macos-glass] [data-slot="sidebar-inset"] {
+  background-color: var(--background);
+}
+
+/* ============================================================================
+ * 1. Floating Liquid Glass Sidebar (macOS 26/27 Tahoe)
+ * ========================================================================== */
+
+html[data-macos-glass] [data-app-sidebar][data-slot="sidebar-container"] {
+  padding-top: var(--macos-sidebar-inset);
+  padding-bottom: var(--macos-sidebar-inset);
+  padding-left: var(--macos-sidebar-inset);
+  padding-right: var(--macos-sidebar-gap);
+  border-right-width: 0 !important;
+  background-color: transparent !important;
+}
+
+/* Transparent inner card exposing the native NSVisualEffectView + NSGlassEffectView underneath. */
+html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: var(--macos-sidebar-radius);
+  overflow: hidden;
+  box-shadow: var(--macos-glass-rim-light);
+  transition: box-shadow 180ms ease;
+}
+
+html[data-macos-glass].dark [data-app-sidebar] [data-slot="sidebar-inner"] {
+  box-shadow: var(--macos-glass-rim-dark);
+}
+
+/* Align sidebar titlebar controls with macOS traffic lights (y=26px) and main topbar centerline. */
+html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  --workspace-titlebar-content-left: calc(
+    var(--workspace-controls-left) - var(--macos-sidebar-inset) +
+      var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap)
+  );
+}
+
+html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] .drag-region {
+  height: calc(var(--workspace-topbar-height) - var(--macos-sidebar-inset));
+  padding-bottom: var(--macos-sidebar-inset);
+}
+
+/* Subtle glass badge for Dev / Nightly environment pill inside the floating sidebar. */
+html[data-macos-glass] [data-app-sidebar] [data-environment-identification="pill"] {
+  border-radius: 9999px;
+  background-color: rgb(0 0 0 / 6%);
+  border: 0.5px solid rgb(0 0 0 / 8%);
+  font-size: 10px;
+  letter-spacing: 0.01em;
+}
+
+html[data-macos-glass].dark [data-app-sidebar] [data-environment-identification="pill"] {
+  background-color: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 14%);
+}
+
+/* Pill-shaped translucent search input inside the sidebar. */
+html[data-macos-glass] [data-app-sidebar] [data-slot="input-group"],
+html[data-macos-glass] [data-app-sidebar] input[type="search"] {
+  border-radius: 9999px;
+}
+
+html[data-macos-glass] [data-app-sidebar] [data-slot="input-group"] {
+  background-color: rgb(0 0 0 / 5%);
+  border-color: rgb(0 0 0 / 7%);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 3%);
+}
+
+html[data-macos-glass].dark [data-app-sidebar] [data-slot="input-group"] {
+  background-color: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 10%);
+  box-shadow: inset 0 1px 1px rgb(0 0 0 / 18%);
+}
+
+html[data-macos-glass] [data-app-sidebar] [data-slot="input-group"]:focus-within {
+  border-color: var(--macos-accent-border);
+  box-shadow: 0 0 0 2.5px var(--macos-accent-soft);
+}
+
+/* Translucent macOS-style sidebar semantic tokens over glass. */
+html[data-macos-glass] [data-app-sidebar] {
+  --sidebar: transparent;
+  --sidebar-row-hover: var(--macos-sidebar-row-hover-light);
+  --contrast-sidebar-row-hover: var(--macos-sidebar-row-hover-light);
+  --sidebar-row-active: var(--macos-sidebar-row-active-light);
+  --contrast-sidebar-row-active: var(--macos-sidebar-row-active-light);
+  --sidebar-row-selected: var(--macos-accent-soft-strong);
+  --contrast-sidebar-row-selected: var(--macos-accent-soft-strong);
+  --sidebar-control-surface: rgb(0 0 0 / 5.5%);
+  --sidebar-border: rgb(0 0 0 / 8%);
+  --contrast-sidebar-border: rgb(0 0 0 / 8%);
+}
+
+html[data-macos-glass].dark [data-app-sidebar] {
+  --sidebar: transparent;
+  --sidebar-muted-foreground: rgb(255 255 255 / 62%);
+  --contrast-sidebar-muted-foreground: rgb(255 255 255 / 62%);
+  --sidebar-row-hover: var(--macos-sidebar-row-hover-dark);
+  --contrast-sidebar-row-hover: var(--macos-sidebar-row-hover-dark);
+  --sidebar-row-active: var(--macos-sidebar-row-active-dark);
+  --contrast-sidebar-row-active: var(--macos-sidebar-row-active-dark);
+  --sidebar-row-selected: var(--macos-accent-soft-strong);
+  --contrast-sidebar-row-selected: var(--macos-accent-soft-strong);
+  --sidebar-control-surface: rgb(255 255 255 / 8%);
+  --sidebar-border: rgb(255 255 255 / 11%);
+  --contrast-sidebar-border: rgb(255 255 255 / 11%);
+}
+
+/* macOS Tahoe rounded capsule thread rows with authentic Accent Blue active selection. */
+html[data-macos-glass] [data-app-sidebar] [data-sidebar-row] {
+  border-radius: 10px;
+  transition:
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+html[data-macos-glass] [data-app-sidebar] [data-sidebar-row][aria-current="page"] {
+  background: linear-gradient(180deg, rgb(0 122 255 / 18%), rgb(0 122 255 / 13%));
+  box-shadow:
+    inset 0 0 0 0.5px rgb(0 122 255 / 26%),
+    inset 0 1px 0 rgb(255 255 255 / 38%);
+}
+
+html[data-macos-glass].dark [data-app-sidebar] [data-sidebar-row][aria-current="page"] {
+  background: linear-gradient(180deg, rgb(10 132 255 / 32%), rgb(10 132 255 / 22%));
+  box-shadow:
+    inset 0 0 0 0.5px rgb(10 132 255 / 44%),
+    inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-menu-button"],
+html[data-macos-glass] [data-app-sidebar] [data-sidebar="menu-button"] {
+  border-radius: 9999px;
+}
+
+/* Soften sidebar chrome and rim highlight when the window resigns key status. */
+html[data-macos-glass][data-window-focused="false"] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 8%);
+}
+
+html[data-macos-glass].dark[data-window-focused="false"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 8%);
+}
+
+html[data-macos-glass][data-window-focused="false"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  > * {
+  opacity: 0.78;
+  transition: opacity 180ms ease;
+}
+
+html[data-macos-glass][data-window-focused="true"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  > * {
+  opacity: 1;
+  transition: opacity 180ms ease;
+}
+
+/* Keep the resize rail cleanly centered in the gap beside the floating card. */
+html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-rail"] {
+  right: -1px;
+}
+
+/* ============================================================================
+ * 2. Floating Liquid Glass Topbar & Toolbar Capsules
+ * ========================================================================== */
+
+html[data-macos-glass] [data-chat-header] {
+  background-color: color-mix(in srgb, var(--background) 80%, transparent);
+  -webkit-backdrop-filter: blur(24px) saturate(1.75);
+  backdrop-filter: blur(24px) saturate(1.75);
+  border-bottom: 0.5px solid rgb(0 0 0 / 6%);
+}
+
+html[data-macos-glass].dark [data-chat-header] {
+  border-bottom-color: rgb(255 255 255 / 7%);
+}
+
+/* Circular macOS toolbar button for the sidebar toggle. */
+html[data-macos-glass] [data-sidebar-control] [data-slot="sidebar-trigger"] {
+  border-radius: 9999px;
+}
+
+/* Subtle pill hover for the thread title trigger in the topbar. */
+html[data-macos-glass] [data-chat-header] button[aria-haspopup="menu"] {
+  border-radius: 9999px;
+  padding: 2px 8px;
+  margin-left: -8px;
+  transition: background-color 120ms ease;
+}
+
+html[data-macos-glass] [data-chat-header] button[aria-haspopup="menu"]:hover {
+  background-color: rgb(0 0 0 / 5%);
+}
+
+html[data-macos-glass].dark [data-chat-header] button[aria-haspopup="menu"]:hover {
+  background-color: rgb(255 255 255 / 8%);
+}
+
+/* macOS 26 Liquid Glass segmented pill around right-side panel controls. */
+html[data-macos-glass] [data-workspace-titlebar-controls] [data-panel-layout-controls] {
+  height: 32px;
+  padding: 2px 3px;
+  gap: 2px;
+  border-radius: 9999px;
+  background-color: var(--macos-pill-bg-light);
+  -webkit-backdrop-filter: blur(24px) saturate(1.85);
+  backdrop-filter: blur(24px) saturate(1.85);
+  box-shadow: var(--macos-pill-shadow-light);
+}
+
+html[data-macos-glass].dark [data-workspace-titlebar-controls] [data-panel-layout-controls] {
+  background-color: var(--macos-pill-bg-dark);
+  box-shadow: var(--macos-pill-shadow-dark);
+}
+
+html[data-macos-glass] [data-workspace-titlebar-controls] [data-panel-layout-controls] button {
+  border-radius: 9999px;
+  height: 26px;
+  width: 28px;
+}
+
+html[data-macos-glass]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls]
+  button[aria-pressed="true"] {
+  background-color: var(--macos-accent-soft-strong);
+  color: var(--macos-accent);
+}
+
+/* ============================================================================
+ * 3. Chat Messages & Floating Liquid Glass Composer Dock
+ * ========================================================================== */
+
+/* macOS elevated user message bubble with subtle accent glass tint & specular hairline. */
+html[data-macos-glass] [data-user-message-bubble] {
+  border-radius: 18px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--macos-accent) 11%, var(--card)),
+    color-mix(in srgb, var(--macos-accent) 7%, var(--card))
+  );
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--macos-accent) 22%, rgb(0 0 0 / 7%)),
+    inset 0 1px 0 rgb(255 255 255 / 65%),
+    0 2px 10px -4px rgb(0 0 0 / 8%);
+}
+
+html[data-macos-glass].dark [data-user-message-bubble] {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--macos-accent) 20%, var(--surface-raised, #1f1f23)),
+    color-mix(in srgb, var(--macos-accent) 14%, var(--surface-raised, #1b1b1f))
+  );
+  box-shadow:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--macos-accent) 34%, rgb(255 255 255 / 10%)),
+    inset 0 1px 0 rgb(255 255 255 / 13%),
+    0 4px 16px -6px rgb(0 0 0 / 42%);
+}
+
+/* Floating macOS 26 Liquid Glass composer capsule. */
+html[data-macos-glass] [data-slot="composer-shell"]::before,
+html[data-macos-glass] [data-slot="composer-host"],
+html[data-macos-glass] [data-slot="composer-host"]::before,
+html[data-macos-glass] [data-slot="composer-host"]::after {
+  border-radius: 22px;
+}
+
+html[data-macos-glass] [data-slot="composer-host"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 78%),
+    0 12px 32px -12px rgb(0 0 0 / 15%),
+    0 2px 6px rgb(0 0 0 / 5%);
+}
+
+html[data-macos-glass].dark [data-slot="composer-host"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    inset 0 0 0 0.5px rgb(255 255 255 / 10%),
+    0 18px 46px -16px rgb(0 0 0 / 72%);
+}
+
+/* ============================================================================
+ * 4. Modals, Settings Sheet, Popovers, Menus, Switches & Scrollbars
+ * ========================================================================== */
+
+/* Rich full-bleed frosted backdrop so underlying sidebar never distracts behind Settings. */
+html[data-macos-glass] [data-slot="dialog-backdrop"] {
+  background-color: rgb(244 244 247 / 66%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  backdrop-filter: blur(22px) saturate(1.45);
+}
+
+html[data-macos-glass].dark [data-slot="dialog-backdrop"] {
+  background-color: rgb(8 8 10 / 68%);
+}
+
+/* Elevated macOS Tahoe Settings / Usage sheet. */
+html[data-macos-glass] [data-app-modal] {
+  border-radius: 20px;
+  border-color: rgb(0 0 0 / 10%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 72%),
+    0 28px 80px -20px rgb(0 0 0 / 32%),
+    0 4px 16px rgb(0 0 0 / 10%);
+}
+
+html[data-macos-glass].dark [data-app-modal] {
+  border-color: rgb(255 255 255 / 12%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 12%),
+    0 32px 96px -18px rgb(0 0 0 / 82%);
+}
+
+/* Popovers and menus: Liquid Glass corners, saturation & macOS Accent Blue focus highlights.
+   Target `.dropdown-glass` so transparent panel-variant popovers (Thread details) keep a single frame. */
+html[data-macos-glass] [data-slot="popover-popup"].dropdown-glass,
+html[data-macos-glass] [data-slot="menu-popup"] {
+  border-radius: 14px;
+  -webkit-backdrop-filter: blur(32px) saturate(2);
+  backdrop-filter: blur(32px) saturate(2);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 65%),
+    0 16px 44px -14px rgb(0 0 0 / 26%),
+    0 0 0 0.5px rgb(0 0 0 / 10%);
+}
+
+html[data-macos-glass].dark [data-slot="popover-popup"].dropdown-glass,
+html[data-macos-glass].dark [data-slot="menu-popup"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    0 20px 52px -14px rgb(0 0 0 / 78%),
+    0 0 0 0.5px rgb(255 255 255 / 12%);
+}
+
+html[data-macos-glass] [data-slot="menu-popup"] [data-highlighted] {
+  border-radius: 8px;
+  background-color: var(--macos-accent);
+  color: #ffffff;
+}
+
+html[data-macos-glass] [data-slot="menu-popup"] [data-highlighted] svg {
+  color: #ffffff;
+}
+
+/* Native macOS Accent Blue switches. */
+html[data-macos-glass] [data-slot="switch"][data-checked] {
+  background-color: var(--macos-accent);
+}
+
+/* Slim translucent macOS overlay-style pill scrollbars across the window. */
+html[data-macos-glass] ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html[data-macos-glass] ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-macos-glass] ::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: rgb(0 0 0 / 18%);
+}
+
+html[data-macos-glass] ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(0 0 0 / 32%);
+}
+
+html[data-macos-glass].dark ::-webkit-scrollbar-thumb {
+  background-color: rgb(255 255 255 / 22%);
+}
+
+html[data-macos-glass].dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(255 255 255 / 36%);
+}

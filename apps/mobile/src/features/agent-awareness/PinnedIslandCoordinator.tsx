@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useRef } from "react";
 import { AppState, View } from "react-native";

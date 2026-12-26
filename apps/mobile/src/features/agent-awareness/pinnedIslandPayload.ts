@@ -3,10 +3,10 @@ import {
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { msg, part, plural } from "gt-react-native";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { mSource, msg, part, plural } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export const PINNED_ISLAND_MAX_THREADS = 16;
 export const PINNED_ISLAND_VISIBLE_ROWS = 5;
@@ -81,6 +81,7 @@ function mapStatus(status: ThreadListStatus, resolve: MessageResolver): MappedTh
         failed: false,
       };
     case "input":
+    case "action":
     case "request":
       return {
         phase: "waiting_for_input",
@@ -237,7 +238,7 @@ function cleanField(value: string): string {
 export function buildPinnedIslandPayload(
   input: PinnedIslandPayloadInput,
 ): PinnedIslandPayloadResult | null {
-  const resolve = input.resolve ?? m;
+  const resolve = input.resolve ?? mSource;
   if (input.pinnedPaths.length === 0) return null;
 
   const threadByPath = new Map<string, EnvironmentThreadShell>();

@@ -1,6 +1,6 @@
 import { useGT } from "gt-react-native";
-import { Box, Icon, IconButton, RNHostView } from "@expo/ui/jetpack-compose";
-import { semantics, size } from "@expo/ui/jetpack-compose/modifiers";
+import { Box, Icon, RNHostView } from "@expo/ui/jetpack-compose";
+import { size } from "@expo/ui/jetpack-compose/modifiers";
 import type { MenuAction } from "@react-native-menu/menu";
 import {
   createContext,
@@ -326,18 +326,10 @@ function WorkspaceAppBarView(
             nativeActions={
               floating ? undefined : (
                 <>
-                  <IconButton
-                    enabled={search !== undefined}
-                    onClick={search?.onOpen}
-                    modifiers={[
-                      size(ACTION_SIZE, ACTION_SIZE),
-                      ...(search
-                        ? [semantics({ contentDescription: search.accessibilityLabel })]
-                        : []),
-                    ]}
-                  >
+                  {/* Not a Compose button: a disabled one would stay in the accessibility tree unnamed. */}
+                  <Box contentAlignment="center" modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}>
                     <Icon source={SEARCH_ICON} size={24} tint={search ? tint : "transparent"} />
-                  </IconButton>
+                  </Box>
                   <Box contentAlignment="center" modifiers={[size(ACTION_SIZE, ACTION_SIZE)]}>
                     <Icon
                       source={filter?.customized ? FILTER_FILLED_ICON : FILTER_ICON}
@@ -349,6 +341,21 @@ function WorkspaceAppBarView(
               )
             }
           />
+          {search && !floating ? (
+            <Pressable
+              accessibilityLabel={search.accessibilityLabel}
+              accessibilityRole="button"
+              android_ripple={{ borderless: true, radius: 20 }}
+              onPress={search.onOpen}
+              className="absolute"
+              style={{
+                right: ACTION_END_INSET + ACTION_SIZE,
+                top: (height - ACTION_SIZE) / 2,
+                width: ACTION_SIZE,
+                height: ACTION_SIZE,
+              }}
+            />
+          ) : null}
           {filter && !floating ? (
             <View
               className="absolute"

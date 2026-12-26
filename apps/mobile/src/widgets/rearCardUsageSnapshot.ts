@@ -1,6 +1,7 @@
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
@@ -12,10 +13,10 @@ import {
   type LimitPresentations,
 } from "@t3tools/shared/usageLimits";
 import { cursorUsageWindowDetails } from "@t3tools/shared/usageLimitsCopy";
-import { msg, part, plural } from "gt-react-native";
+import { mSource, msg, part, plural } from "gt-react-native";
 
 import { providerColors } from "../features/usage/providerColors";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 const PROVIDER_KINDS: readonly UsageProviderKind[] = [
   "codex",
@@ -93,7 +94,7 @@ function windowDurationSeconds(window: LimitPoolWindow): number {
       return Math.round(mins * 60);
     }
   }
-  return DEFAULT_WINDOW_SECONDS[window.kind];
+  return DEFAULT_WINDOW_SECONDS[window.kind] ?? 0;
 }
 
 function safePoolPlan(pool: LimitPool): string | undefined {
@@ -193,7 +194,7 @@ export function buildRearCardUsageSnapshot(
   } = {},
 ): RearCardUsageSnapshot {
   const now = options.now ?? 0;
-  const resolve = options.resolve ?? m;
+  const resolve = options.resolve ?? mSource;
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const poolItems: RearCardUsageItem[] = pools.map((pool) => {
     const windows = displayLimitWindows(pool).map((window) => mapPoolWindow(pool, window, resolve));
@@ -233,7 +234,7 @@ export function buildRearCardUsageSnapshot(
           kind: window.kind,
           title: window.label,
           usedPercent: clampPercent(window.usedPercent),
-          windowSeconds: DEFAULT_WINDOW_SECONDS[window.kind],
+          windowSeconds: DEFAULT_WINDOW_SECONDS[window.kind] ?? 0,
           ...(resetAt !== undefined ? { resetAt } : {}),
         };
       }),
