@@ -15,6 +15,7 @@ import {
   useState,
   type ComponentProps,
   type ReactNode,
+  type RefObject,
 } from "react";
 import type {
   AccessibilityActionEvent,
@@ -295,46 +296,21 @@ interface ThreadSwipeableProps {
 
 const COLLAPSED_ROW_STYLE = { height: 0, overflow: "hidden" } as const;
 
-function createSwipeableController() {
-  let current: SwipeableMethods | null = null;
-  let activeTranslation: SharedValue<number> | null = null;
-  return {
-    attach: (instance: SwipeableMethods | null) => {
-      current = instance;
-    },
-    get: () => current,
-    close: () => {
-      current?.close();
-    },
-    getActiveTranslation: () => activeTranslation,
-    bindTranslation: (translation: SharedValue<number>) => {
-      activeTranslation = translation;
-      return () => {
-        if (activeTranslation === translation) activeTranslation = null;
-      };
-    },
-  };
-}
-
 export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const m = useMessages();
-  const [swipeable] = useState(createSwipeableController);
-  const attachSwipeable = useCallback(
-    (instance: SwipeableMethods | null) => {
-      swipeable.attach(instance);
-    },
-    [swipeable],
-  );
+  const swipeableRef = useRef<SwipeableMethods | null>(null);
   const hasSecondaryAction = props.secondaryAction !== null;
   const actionsWidth = swipeActionsWidth(hasSecondaryAction);
   const fullSwipeThreshold = Math.max(actionsWidth + 44, props.fullSwipeWidth * 0.58);
   const fullSwipeAction =
     props.fullSwipeAction ?? (props.secondaryAction === undefined ? "delete" : "primary");
+  const close = useCallback(() => swipeableRef.current?.close(), []);
   const gateEnabled = !props.dormant && use(SwipeableScrollGateContext);
   const mountedRef = useRef(true);
   const dismissalRef = useRef<{ finished: Promise<void>; restore: () => void } | null>(null);
   const pendingDismissRef = useRef<{ id: number; resolve: () => void } | null>(null);
   const dismissalIdRef = useRef(0);
+  const activeTranslationRef = useRef<SharedValue<number> | null>(null);
   const content = useMemo(
     () => ({ resetKey: props.resetKey, threadKey: props.threadKey }),
     [props.resetKey, props.threadKey],
@@ -368,10 +344,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       collapse.set(0);
       actionOpacity.set(1);
       dismissing.set(false);
-    })(swipeable.get());
+    })(swipeableRef.current);
     setIsDismissing(false);
     setCollapsedInList(false);
-  }, [actionOpacity, collapse, dismissing, fallbackTranslation, swipeable]);
+  }, [actionOpacity, collapse, dismissing, fallbackTranslation]);
 
   const finishDismiss = useCallback((id?: number) => {
     const pending = pendingDismissRef.current;
@@ -396,11 +372,10 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       cancelAnimation(collapse);
       cancelAnimation(actionOpacity);
       cancelAnimation(fallbackTranslation);
-      const activeTranslation = swipeable.getActiveTranslation();
-      if (activeTranslation) cancelAnimation(activeTranslation);
+      if (activeTranslationRef.current) cancelAnimation(activeTranslationRef.current);
       finishDismiss();
     };
-  }, [actionOpacity, collapse, fallbackTranslation, finishDismiss, swipeable]);
+  }, [actionOpacity, collapse, fallbackTranslation, finishDismiss]);
 
   // Reset recycled rows in place so their child views stay mounted.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resets the swipeable and its shared values when the list recycles this row for new content
@@ -468,9 +443,8 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
               pendingDismissRef.current = { id, resolve };
             });
             setIsDismissing(true);
-            const currentSwipeable = swipeable.get();
-            if (currentSwipeable) onSwipeableClose?.(currentSwipeable);
-            runOnUI(dismiss)(swipeable.getActiveTranslation() ?? fallbackTranslation, id);
+            if (swipeableRef.current) onSwipeableClose?.(swipeableRef.current);
+            runOnUI(dismiss)(activeTranslationRef.current ?? fallbackTranslation, id);
             const dismissal = {
               finished,
               restore: () => {
@@ -480,15 +454,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
             dismissalRef.current = dismissal;
             return dismissal;
           }),
-    [
-      dismiss,
-      fallbackTranslation,
-      onSwipeableClose,
-      props.dormant,
-      props.threadKey,
-      restoreRow,
-      swipeable,
-    ],
+    [dismiss, fallbackTranslation, onSwipeableClose, props.dormant, props.threadKey, restoreRow],
   );
   const dismissStyle = useAnimatedStyle(() => ({
     // Native prop updates omit undefined, leaving a collapsed height in place.
@@ -500,17 +466,17 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   const commitPrimaryAction = useCallback(() => {
     if (!mountedRef.current || contentRef.current !== content) return;
     primaryAction.onPress();
-    if (!pendingDismissRef.current) swipeable.close();
-  }, [content, primaryAction, swipeable]);
+    if (!pendingDismissRef.current) swipeableRef.current?.close();
+  }, [content, primaryAction]);
   // RNGH lifecycle events call the latest handler, so commit from this release.
   const commitFullSwipe = useCallback(() => {
     if (!mountedRef.current || contentRef.current !== content) return;
     if (fullSwipeAction === "primary") commitPrimaryAction();
     else if (fullSwipeAction === "delete") {
-      swipeable.close();
+      swipeableRef.current?.close();
       onDelete();
     }
-  }, [commitPrimaryAction, content, fullSwipeAction, onDelete, swipeable]);
+  }, [commitPrimaryAction, content, fullSwipeAction, onDelete]);
   const handleRelease = useCallback(
     (translation: SharedValue<number>, canceled: boolean) => {
       "worklet";
@@ -533,17 +499,15 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
   );
   const { dormant, onSwipeableWillOpen, backgroundColor, containerStyle } = props;
   const handleWillOpen = useCallback(() => {
-    const currentSwipeable = swipeable.get();
-    if (!dormant && !dismissalRef.current && currentSwipeable) {
+    if (!dormant && !dismissalRef.current && swipeableRef.current) {
       setActionsFor(content);
-      onSwipeableWillOpen?.(currentSwipeable);
+      onSwipeableWillOpen?.(swipeableRef.current);
     }
-  }, [content, dormant, onSwipeableWillOpen, swipeable]);
+  }, [content, dormant, onSwipeableWillOpen]);
   const handleSwipeableClose = useCallback(() => {
     if (!dismissalRef.current) setActionsFor(null);
-    const currentSwipeable = swipeable.get();
-    if (currentSwipeable) onSwipeableClose?.(currentSwipeable);
-  }, [onSwipeableClose, swipeable]);
+    if (swipeableRef.current) onSwipeableClose?.(swipeableRef.current);
+  }, [onSwipeableClose]);
   const { fontScale } = useWindowDimensions();
   const fullActionsHeight = fullActionStackHeight(useScaledTextRole("micro").lineHeight, fontScale);
   const [measuredRowHeight, setMeasuredRowHeight] = useState(0);
@@ -564,6 +528,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     props.compactActions === true ||
     (measuredRowHeight > 0 && measuredRowHeight < fullActionsHeight);
   const { secondaryAction, threadTitle } = props;
+  /* oxlint-disable react/refs -- The refs are read only when a screen reader runs an action. */
   const swipeAccessibility = useMemo<ThreadSwipeAccessibility>(() => {
     const secondary = resolveSecondaryAction({
       close,
@@ -585,6 +550,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       },
     };
   }, [
+    close,
     commitPrimaryAction,
     m,
     onDelete,
@@ -592,6 +558,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
     secondaryAction,
     threadTitle,
   ]);
+  /* oxlint-enable react/refs */
   const actionSlotStyle = useMemo(
     () => ({ width: actionsWidth, height: "100%" as const }),
     [actionsWidth],
@@ -608,7 +575,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
         {actionsFor === content && (
           <SwipeActionSlot
             actionOpacity={actionOpacity}
-            bindTranslation={swipeable.bindTranslation}
+            activeTranslationRef={activeTranslationRef}
             translation={translation}
           >
             <ThreadSwipeActions
@@ -644,7 +611,7 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
       <Animated.View style={dismissStyle}>
         <View onLayout={onRowLayout}>
           <ReanimatedSwipeable
-            ref={attachSwipeable}
+            ref={swipeableRef}
             animationOptions={THREAD_SWIPE_SPRING}
             childrenContainerStyle={childrenContainerStyle}
             containerStyle={swipeableContainerStyle}
@@ -680,17 +647,22 @@ export function ThreadSwipeable(props: ThreadSwipeableProps) {
 
 function SwipeActionSlot({
   actionOpacity,
-  bindTranslation,
+  activeTranslationRef,
   children,
   translation,
 }: {
   readonly actionOpacity: SharedValue<number>;
-  readonly bindTranslation: (translation: SharedValue<number>) => () => void;
+  readonly activeTranslationRef: RefObject<SharedValue<number> | null>;
   readonly children: ReactNode;
   readonly translation: SharedValue<number>;
 }) {
   const style = useAnimatedStyle(() => ({ opacity: actionOpacity.value, height: "100%" }));
-  const attach = useCallback(() => bindTranslation(translation), [bindTranslation, translation]);
+  const attach = useCallback(() => {
+    activeTranslationRef.current = translation;
+    return () => {
+      if (activeTranslationRef.current === translation) activeTranslationRef.current = null;
+    };
+  }, [activeTranslationRef, translation]);
 
   return (
     <Animated.View ref={attach} style={style}>
