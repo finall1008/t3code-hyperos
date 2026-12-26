@@ -24,7 +24,13 @@ import { AnimatedLegendList } from "@legendapp/list/reanimated";
 import { THREAD_LIST_ROW_LAYOUT } from "./threadListAnimations";
 import { useAtomValue } from "@effect/atom-react";
 import { use, useMemo, useRef, useState } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { FLOATING_TABS } from "../layout/workspace/floating-workspace-tabs";
@@ -33,6 +39,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { ScreenHeaderOverlayContext } from "../../components/ui/ScreenScrollView";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useProjects } from "../../state/entities";
@@ -170,6 +177,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
 
   const insets = useSafeAreaInsets();
   const barInset = useBarInset();
+  // Android HyperOS: the workspace bar floats over this list.
+  const headerOverlay = Platform.OS === "android" ? use(ScreenHeaderOverlayContext) : null;
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
@@ -505,8 +514,37 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     openSwipeableRef.current?.close();
   };
   const onFabScroll = useFabScroll();
+  const lastHeaderScrolledRef = useRef<{
+    readonly overlay: typeof headerOverlay;
+    readonly tabActive: boolean;
+    readonly scrolled: boolean;
+  } | null>(null);
+  const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    onFabScroll?.(event);
+    const rawY = event.nativeEvent.contentOffset.y;
+    if (headerOverlay) {
+      const nextScrolled = rawY > 4;
+      const prev = lastHeaderScrolledRef.current;
+      if (
+        prev === null ||
+        prev.overlay !== headerOverlay ||
+        prev.tabActive !== tabActive ||
+        prev.scrolled !== nextScrolled
+      ) {
+        lastHeaderScrolledRef.current = {
+          overlay: headerOverlay,
+          tabActive,
+          scrolled: nextScrolled,
+        };
+        headerOverlay.onScrolledChange(nextScrolled);
+      }
+    }
+    if (!searching) {
+      workspace?.recordScrollOffset("threads", Math.max(0, rawY));
+    }
+  };
   const { swipeEnabled, scrollGateHandlers } = useSwipeableScrollGate({
-    onScroll: onFabScroll,
+    onScroll: handleListScroll,
     onScrollBeginDrag: handleScrollBeginDrag,
   });
   // Recycle equality needs project/search data for titles and favicons; keep reorder support and the minute clock on items to limit updates.
@@ -903,7 +941,12 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         }}
       >
         {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          <View
+            className="flex-1 items-center justify-center"
+            style={{ paddingTop: headerOverlay?.topInset }}
+          >
+            {listEmpty}
+          </View>
         ) : (
           <SwipeableScrollGateProvider enabled={swipeEnabled}>
             <GestureDetector gesture={sidebarScrollGesture}>
@@ -926,7 +969,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 renderItem={renderListItem}
                 contentContainerStyle={{
                   paddingBottom: androidListPaddingBottom,
-                  paddingTop: 6,
+                  paddingTop: (headerOverlay?.topInset ?? 0) + 6,
                 }}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
