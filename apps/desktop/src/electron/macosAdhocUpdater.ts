@@ -37,7 +37,9 @@ const MAC_SWAP_SCRIPT = [
   'rm -rf "$BACKUP_APP" "$STAGE_DIR" 2>/dev/null || true',
   '/usr/bin/xattr -cr "$TARGET_APP" 2>/dev/null || true',
   'if [ "$RELAUNCH" = "1" ]; then',
-  '  /usr/bin/open -n "$TARGET_APP"',
+  "  unset ELECTRON_RUN_AS_NODE",
+  "  sleep 1",
+  '  /usr/bin/open "$TARGET_APP" || /usr/bin/open -n "$TARGET_APP"',
   "fi",
 ].join("\n");
 

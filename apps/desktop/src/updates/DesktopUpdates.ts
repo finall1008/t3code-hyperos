@@ -1633,6 +1633,13 @@ export const make = Effect.gen(function* () {
       }
 
       const settings = yield* desktopSettings.get;
+      const effectiveChannel: DesktopUpdateChannel =
+        policy.message === null && !policy.allowNightly && settings.updateChannel === "nightly"
+          ? "latest"
+          : settings.updateChannel;
+      if (effectiveChannel !== settings.updateChannel) {
+        yield* desktopSettings.setUpdateChannel(effectiveChannel).pipe(Effect.ignore);
+      }
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(
@@ -1641,8 +1648,8 @@ export const make = Effect.gen(function* () {
       );
       yield* setState(
         yield* baseUpdateState(
-          settings.updateChannel,
-          Option.orElse(disabledReason, () => channelBlockedReason(settings.updateChannel)),
+          effectiveChannel,
+          Option.orElse(disabledReason, () => channelBlockedReason(effectiveChannel)),
         ),
       );
       if (Option.isSome(disabledReason)) {
@@ -1662,7 +1669,7 @@ export const make = Effect.gen(function* () {
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
-      yield* applyAutoUpdaterChannel(settings.updateChannel);
+      yield* applyAutoUpdaterChannel(effectiveChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
