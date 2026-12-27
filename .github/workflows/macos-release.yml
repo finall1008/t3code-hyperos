@@ -157,7 +157,7 @@ jobs:
         env:
           T3CODE_MACOS_SELF_SIGN_P12_BASE64: ${{ secrets.MACOS_RELEASE_P12_BASE64 }}
           T3CODE_MACOS_SELF_SIGN_PASSWORD: ${{ secrets.MACOS_RELEASE_P12_PASSWORD }}
-          RCODESIGN_PATH: ${{ steps.macos_setup.outputs.rcodesign-path }}
+          T3CODE_RCODESIGN_PATH: ${{ steps.macos_setup.outputs.rcodesign-path }}
         run: |
           set -euo pipefail
           test -n "$T3CODE_MACOS_SELF_SIGN_P12_BASE64" || { echo "::error::Missing MACOS_RELEASE_P12_BASE64"; exit 1; }

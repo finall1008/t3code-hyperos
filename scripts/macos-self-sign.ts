@@ -51,15 +51,8 @@ function collectSignTargets(appPath: string): {
           nestedBundles.push({ path: full, depth });
         }
       } else if (entry.isFile()) {
-        if (
-          entry.name.endsWith(".dylib") ||
-          entry.name.endsWith(".node") ||
-          entry.name.endsWith(".so") ||
-          (NodeFS.statSync(full).mode & 0o111) !== 0
-        ) {
-          if (isMachO(full)) {
-            leafBinaries.push({ path: full, depth });
-          }
+        if (isMachO(full)) {
+          leafBinaries.push({ path: full, depth });
         }
       }
     }
@@ -184,7 +177,10 @@ export async function selfSignMacApp(appPath: string, productFilename?: string):
 
     // Non-macOS host (e.g. Linux CI): sign inside-out using rcodesign without hardened runtime,
     // matching macOS codesign --timestamp=none so Electron helpers & native addons run cleanly.
-    const rcodesign = process.env["RCODESIGN_PATH"]?.trim() || "rcodesign";
+    const rcodesign =
+      process.env["T3CODE_RCODESIGN_PATH"]?.trim() ||
+      process.env["MACOS_CROSS_RCODESIGN"]?.trim() ||
+      "rcodesign";
     const passwordFile = NodePath.join(tempDir, "p12.pass");
     await NodeFSP.writeFile(passwordFile, password, { mode: 0o600 });
 
@@ -195,6 +191,8 @@ export async function selfSignMacApp(appPath: string, productFilename?: string):
         p12File,
         "--p12-password-file",
         passwordFile,
+        "--timestamp-url",
+        "none",
         target,
       ]);
     };
