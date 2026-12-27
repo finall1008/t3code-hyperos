@@ -15,7 +15,17 @@ const { values } = NodeUtil.parseArgs({
 const required = values.output !== undefined;
 
 if (hostPlatform !== "darwin") {
-  if (required) throw new Error("The macOS Liquid Glass helper can only be built on macOS.");
+  const root = NodeURL.fileURLToPath(
+    new URL("../../../native/macos-liquid-glass/", import.meta.url),
+  );
+  const prebuilt = NodePath.resolve(root, "build", values.arch, "libt3_macos_liquid_glass.dylib");
+  if (values.output !== undefined && NodeFS.existsSync(prebuilt)) {
+    NodeFS.mkdirSync(NodePath.dirname(values.output), { recursive: true });
+    NodeFS.copyFileSync(prebuilt, values.output);
+    NodeFS.chmodSync(values.output, 0o755);
+  } else if (required) {
+    throw new Error("The macOS Liquid Glass helper can only be built on macOS.");
+  }
 } else {
   const targets = { arm64: ["arm64"], x64: ["x86_64"], universal: ["arm64", "x86_64"] }[
     values.arch

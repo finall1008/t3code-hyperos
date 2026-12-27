@@ -2701,6 +2701,27 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const hostPlatform = yield* HostProcess.Platform;
+  const prebuiltIconsDir = yield* Config.String("T3CODE_DESKTOP_PREBUILT_MAC_ICONS_DIR").pipe(
+    Config.option,
+  );
+  if (hostPlatform !== "darwin" && Option.isSome(prebuiltIconsDir)) {
+    const dir = prebuiltIconsDir.value.trim();
+    const prebuiltPng = path.join(dir, "icon.png");
+    const prebuiltIcns = path.join(dir, "icon.icns");
+    const prebuiltAssetsCar = path.join(dir, "Assets.car");
+    yield* fs.copyFile(
+      (yield* fs.exists(prebuiltPng)) ? prebuiltPng : sourcePng,
+      path.join(stageResourcesDir, "icon.png"),
+    );
+    if (yield* fs.exists(prebuiltIcns)) {
+      yield* fs.copyFile(prebuiltIcns, path.join(stageResourcesDir, "icon.icns"));
+    }
+    if (yield* fs.exists(prebuiltAssetsCar)) {
+      yield* fs.copyFile(prebuiltAssetsCar, path.join(stageResourcesDir, "Assets.car"));
+    }
+    return;
+  }
   if (!(yield* fs.exists(sourcePng))) {
     return yield* new DesktopIconSourceMissingError({
       platform: "mac",
@@ -3005,6 +3026,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   arch?: typeof BuildArch.Type,
   officeUnpack: readonly string[] = [],
 ) {
+  const hostPlatform = yield* HostProcess.Platform;
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
@@ -3016,7 +3038,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     electronFuses: {
       enableNodeCliInspectArguments: false,
       // Nothing signs an unsigned macOS build after the flip, which voids its ad hoc signature.
-      resetAdHocDarwinSignature: platform === "mac" && !signed,
+      // Cross-builds on Linux re-sign inside-out with rcodesign after electron-builder exits.
+      resetAdHocDarwinSignature: platform === "mac" && !signed && hostPlatform === "darwin",
     },
     files: [
       ...DESKTOP_FILE_EXCLUSIONS,

@@ -5,6 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
 interface AfterSignContext {
   readonly appOutDir: string;
@@ -77,7 +78,7 @@ function execFileSync(file: string, args: ReadonlyArray<string>): void {
   NodeChildProcess.execFileSync(file, [...args], { stdio: "pipe" });
 }
 
-export default async function afterSign(context: AfterSignContext): Promise<void> {
+export async function selfSignMacApp(appPath: string, productFilename?: string): Promise<void> {
   const p12PathEnv = process.env["T3CODE_MACOS_SELF_SIGN_P12"]?.trim();
   const p12Base64Env = process.env["T3CODE_MACOS_SELF_SIGN_P12_BASE64"]?.trim();
   const password = process.env["T3CODE_MACOS_SELF_SIGN_PASSWORD"];
@@ -86,15 +87,11 @@ export default async function afterSign(context: AfterSignContext): Promise<void
     throw new Error("T3CODE_MACOS_SELF_SIGN_PASSWORD is required when self-signing macOS builds.");
   }
 
-  const identity =
-    process.env["T3CODE_MACOS_SELF_SIGN_IDENTITY"]?.trim() || "HyperCode Release Signing";
-  const appPath = NodePath.join(
-    context.appOutDir,
-    `${context.packager.appInfo.productFilename}.app`,
-  );
+  const resolvedAppPath = NodePath.resolve(appPath);
+  const appStem = productFilename ?? NodePath.basename(resolvedAppPath, ".app");
+  const mainExecutable = NodePath.join(resolvedAppPath, "Contents", "MacOS", appStem);
+  const { leafBinaries, nestedBundles } = collectSignTargets(resolvedAppPath);
   const tempDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "hypercode-self-sign-"));
-  const keychainPath = NodePath.join(tempDir, "signing.keychain-db");
-  const keychainPassword = NodeCrypto.randomBytes(16).toString("hex");
 
   try {
     let p12File = p12PathEnv ?? "";
@@ -103,60 +100,134 @@ export default async function afterSign(context: AfterSignContext): Promise<void
       await NodeFSP.writeFile(p12File, Buffer.from(p12Base64Env, "base64"), { mode: 0o600 });
     }
 
-    execFileSync("/usr/bin/security", ["create-keychain", "-p", keychainPassword, keychainPath]);
-    execFileSync("/usr/bin/security", ["unlock-keychain", "-p", keychainPassword, keychainPath]);
-    execFileSync("/usr/bin/security", [
-      "import",
-      p12File,
-      "-k",
-      keychainPath,
-      "-P",
-      password,
-      "-T",
-      "/usr/bin/codesign",
-    ]);
-    execFileSync("/usr/bin/security", [
-      "set-key-partition-list",
-      "-S",
-      "apple-tool:,apple:,codesign:",
-      "-s",
-      "-k",
-      keychainPassword,
-      keychainPath,
-    ]);
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone signer has no Effect runtime and switches between macOS codesign and Linux rcodesign.
+    if (process.platform === "darwin") {
+      const identity =
+        process.env["T3CODE_MACOS_SELF_SIGN_IDENTITY"]?.trim() || "HyperCode Release Signing";
+      const keychainPath = NodePath.join(tempDir, "signing.keychain-db");
+      const keychainPassword = NodeCrypto.randomBytes(16).toString("hex");
 
-    const mainExecutable = NodePath.join(
-      appPath,
-      "Contents",
-      "MacOS",
-      context.packager.appInfo.productFilename,
-    );
-    const { leafBinaries, nestedBundles } = collectSignTargets(appPath);
+      try {
+        execFileSync("/usr/bin/security", [
+          "create-keychain",
+          "-p",
+          keychainPassword,
+          keychainPath,
+        ]);
+        execFileSync("/usr/bin/security", [
+          "unlock-keychain",
+          "-p",
+          keychainPassword,
+          keychainPath,
+        ]);
+        execFileSync("/usr/bin/security", [
+          "import",
+          p12File,
+          "-k",
+          keychainPath,
+          "-P",
+          password,
+          "-T",
+          "/usr/bin/codesign",
+        ]);
+        execFileSync("/usr/bin/security", [
+          "set-key-partition-list",
+          "-S",
+          "apple-tool:,apple:,codesign:",
+          "-s",
+          "-k",
+          keychainPassword,
+          keychainPath,
+        ]);
+
+        const signOne = (target: string) => {
+          execFileSync("/usr/bin/codesign", [
+            "--force",
+            "--sign",
+            identity,
+            "--keychain",
+            keychainPath,
+            "--timestamp=none",
+            target,
+          ]);
+        };
+
+        for (const binary of leafBinaries) {
+          if (binary !== mainExecutable) signOne(binary);
+        }
+        for (const bundle of nestedBundles) {
+          signOne(bundle);
+        }
+        signOne(resolvedAppPath);
+
+        execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", resolvedAppPath]);
+      } finally {
+        try {
+          execFileSync("/usr/bin/security", ["delete-keychain", keychainPath]);
+        } catch {}
+      }
+      return;
+    }
+
+    // Non-macOS host (e.g. Linux CI): sign inside-out using rcodesign without hardened runtime,
+    // matching macOS codesign --timestamp=none so Electron helpers & native addons run cleanly.
+    const rcodesign = process.env["RCODESIGN_PATH"]?.trim() || "rcodesign";
+    const passwordFile = NodePath.join(tempDir, "p12.pass");
+    await NodeFSP.writeFile(passwordFile, password, { mode: 0o600 });
+
     const signOne = (target: string) => {
-      execFileSync("/usr/bin/codesign", [
-        "--force",
-        "--sign",
-        identity,
-        "--keychain",
-        keychainPath,
-        "--timestamp=none",
+      execFileSync(rcodesign, [
+        "sign",
+        "--p12-file",
+        p12File,
+        "--p12-password-file",
+        passwordFile,
         target,
       ]);
     };
 
     for (const binary of leafBinaries) {
-      if (binary !== mainExecutable) signOne(binary);
+      if (binary === mainExecutable) continue;
+      // Nested bundle main executables are signed when their enclosing bundle is signed.
+      const parentBundle = nestedBundles.find((bundle) =>
+        binary.startsWith(`${bundle}${NodePath.sep}`),
+      );
+      if (parentBundle) {
+        if (NodePath.dirname(binary) === NodePath.join(parentBundle, "Contents", "MacOS")) continue;
+        if (
+          parentBundle.endsWith(".framework") &&
+          NodePath.basename(binary) === NodePath.basename(parentBundle, ".framework")
+        ) {
+          continue;
+        }
+      }
+      signOne(binary);
     }
     for (const bundle of nestedBundles) {
       signOne(bundle);
     }
-    signOne(appPath);
-
-    execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    signOne(resolvedAppPath);
   } finally {
-    try {
-      execFileSync("/usr/bin/security", ["delete-keychain", keychainPath]);
-    } catch {}
     await NodeFSP.rm(tempDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+export default async function afterSign(context: AfterSignContext): Promise<void> {
+  const appPath = NodePath.join(
+    context.appOutDir,
+    `${context.packager.appInfo.productFilename}.app`,
+  );
+  await selfSignMacApp(appPath, context.packager.appInfo.productFilename);
+}
+
+if (import.meta.main) {
+  const { values } = NodeUtil.parseArgs({
+    options: {
+      app: { type: "string" },
+    },
+  });
+  if (!values.app) {
+    throw new Error("Usage: node scripts/macos-self-sign.ts --app <path/to/App.app>");
+  }
+  await selfSignMacApp(values.app);
 }

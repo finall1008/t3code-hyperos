@@ -1,0 +1,208 @@
+name: macOS Release
+
+# A `v*` tag builds a signed macOS arm64 release on ubuntu-24.04-arm via
+# owngoal-dev/xcodebuild-linux-action-arm64 and publishes it to the GitHub release.
+# A manual run builds the same artifacts and keeps them as workflow artifacts.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: Optional desktop build version override (defaults to apps/desktop/package.json or vX.Y.Z tag)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: Build signed macOS arm64 release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        env:
+          INPUT_BUILD_VERSION: ${{ inputs.build_version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_BUILD_VERSION" ]; then
+            app_version="$INPUT_BUILD_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = tag ] && [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            app_version="${GITHUB_REF_NAME#v}"
+          else
+            app_version="$(jq -r '.version' apps/desktop/package.json)"
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release_version="${GITHUB_REF_NAME#v}"
+          else
+            release_version="$app_version"
+          fi
+          echo "APP_VERSION=$app_version" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
+          echo "Resolved APP_VERSION=$app_version RELEASE_VERSION=$release_version"
+
+      - name: Build macOS Swift/ObjC helpers and Liquid Glass icon via iDroid
+        id: idroid
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@v1
+        with:
+          enable-network: "false"
+          command: |
+            set -euo pipefail
+            mkdir -p native/apple-speech/build/arm64 native/macos-liquid-glass/build/arm64 .tmp-mac-icons
+            xcrun swiftc -O -swift-version 5 -parse-as-library \
+              -target arm64-apple-macos26.0 \
+              native/apple-speech/AppleSpeech.swift \
+              native/apple-speech/AppleSpeechEngine.swift \
+              -o native/apple-speech/build/arm64/t3-apple-speech
+            xcrun clang -O2 -Wall -Wextra -fobjc-arc -shared \
+              -mmacosx-version-min=14.0 -arch arm64 \
+              -framework AppKit -framework QuartzCore \
+              -install_name @rpath/libt3_macos_liquid_glass.dylib \
+              native/macos-liquid-glass/MacosLiquidGlass.m \
+              -o native/macos-liquid-glass/build/arm64/libt3_macos_liquid_glass.dylib
+            if xcrun --find actool >/dev/null 2>&1 && [ -d assets/prod/app-icon.icon ]; then
+              xcrun actool assets/prod/app-icon.icon \
+                --compile .tmp-mac-icons \
+                --app-icon app-icon \
+                --include-all-app-icons \
+                --enable-on-demand-resources NO \
+                --development-region en \
+                --target-device mac \
+                --minimum-deployment-target 15.0 \
+                --platform macosx \
+                --output-partial-info-plist .tmp-mac-icons/icon-info.plist || true
+              if [ -f .tmp-mac-icons/app-icon.icns ]; then
+                mv .tmp-mac-icons/app-icon.icns .tmp-mac-icons/icon.icns
+              fi
+            fi
+
+      - name: Cleanup iDroid workspace mount
+        if: always() && steps.idroid.outputs.cleanup != ''
+        env:
+          CLEANUP: ${{ steps.idroid.outputs.cleanup }}
+        run: bash "$CLEANUP"
+
+      - name: Setup macOS cross-compile toolchain and rcodesign
+        id: macos_setup
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@v1
+        with:
+          accept-apple-sdk-license: "true"
+          deployment-target: "14.0"
+
+      - name: Set up Rust for aarch64-apple-darwin
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Build macOS resource monitor
+        run: >-
+          cargo build --locked --release
+          --target aarch64-apple-darwin
+          --manifest-path native/resource-monitor/Cargo.toml
+
+      - name: Prepare prebuilt macOS icons
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp-mac-icons
+          cp assets/prod/black-macos-1024.png .tmp-mac-icons/icon.png
+          if [ ! -f .tmp-mac-icons/icon.icns ]; then
+            python3 - <<'PY'
+          import pathlib, struct
+          raw = pathlib.Path("assets/prod/black-macos-1024.png").read_bytes()
+          chunk = b"ic10" + struct.pack(">I", 8 + len(raw)) + raw
+          pathlib.Path(".tmp-mac-icons/icon.icns").write_bytes(
+              b"icns" + struct.pack(">I", 8 + len(chunk)) + chunk
+          )
+          PY
+          fi
+          ls -la .tmp-mac-icons
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Build desktop and server bundles
+        run: vp run build:desktop
+
+      - name: Assemble HyperCode.app bundle
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          T3CODE_DESKTOP_PREBUILT_MAC_ICONS_DIR: ${{ github.workspace }}/.tmp-mac-icons
+        run: >-
+          vp run dist:desktop:artifact --
+          --platform mac
+          --target dir
+          --arch arm64
+          --skip-build
+          --build-version "$APP_VERSION"
+          --output-dir release-app
+
+      - name: Sign HyperCode.app inside-out with fixed release cert
+        env:
+          T3CODE_MACOS_SELF_SIGN_P12_BASE64: ${{ secrets.MACOS_RELEASE_P12_BASE64 }}
+          T3CODE_MACOS_SELF_SIGN_PASSWORD: ${{ secrets.MACOS_RELEASE_P12_PASSWORD }}
+          RCODESIGN_PATH: ${{ steps.macos_setup.outputs.rcodesign-path }}
+        run: |
+          set -euo pipefail
+          test -n "$T3CODE_MACOS_SELF_SIGN_P12_BASE64" || { echo "::error::Missing MACOS_RELEASE_P12_BASE64"; exit 1; }
+          test -n "$T3CODE_MACOS_SELF_SIGN_PASSWORD" || { echo "::error::Missing MACOS_RELEASE_P12_PASSWORD"; exit 1; }
+          node scripts/macos-self-sign.ts --app release-app/mac-arm64/HyperCode.app
+
+      - name: Verify signed HyperCode.app
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/verify@v1
+        with:
+          path: release-app/mac-arm64/HyperCode.app
+          arches: arm64
+          require-signed: "true"
+
+      - name: Package DMG and ZIP
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/package@v1
+        with:
+          app-name: HyperCode
+          bundle-id: com.t3tools.t3code
+          version: ${{ env.APP_VERSION }}
+          app-bundle: release-app/mac-arm64/HyperCode.app
+          codesign-identity: "none"
+          archive-format: "zip"
+          build-dmg: "true"
+          verify: "true"
+          out-dir: dist-macos
+
+      - name: Generate blockmaps, SHA-256, and latest-mac.yml
+        run: >-
+          node scripts/generate-mac-release-metadata.ts
+          --input-dir dist-macos
+          --output-dir dist-release
+          --version "$APP_VERSION"
+          --arch arm64
+
+      - name: Save macOS release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HyperCode-macOS-${{ env.APP_VERSION }}-arm64
+          path: dist-release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: HyperCode ${{ env.RELEASE_VERSION }}
+          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: dist-release/*
