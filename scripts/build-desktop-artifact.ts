@@ -3028,6 +3028,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
 ) {
   const hostPlatform = yield* HostProcess.Platform;
   const buildConfig: Record<string, unknown> = {
+    // All macOS runtime native addons ship N-API prebuilds; @electron/rebuild rejects cross-OS node-gyp.
+    ...(platform === "mac" && hostPlatform !== "darwin" ? { npmRebuild: false } : {}),
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
