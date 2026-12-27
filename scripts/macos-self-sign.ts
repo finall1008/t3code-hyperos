@@ -75,7 +75,20 @@ function collectSignTargets(appPath: string): {
 }
 
 function execFileSync(file: string, args: ReadonlyArray<string>): void {
-  NodeChildProcess.execFileSync(file, [...args], { stdio: "pipe" });
+  try {
+    NodeChildProcess.execFileSync(file, [...args], { stdio: "pipe" });
+  } catch (error) {
+    const err = error as { readonly stderr?: Buffer | string; readonly message?: string };
+    const stderr =
+      typeof err.stderr === "string"
+        ? err.stderr.trim()
+        : err.stderr instanceof Buffer
+          ? err.stderr.toString("utf8").trim()
+          : "";
+    throw new Error(`${file} ${args.join(" ")} failed${stderr ? `:\n${stderr}` : ""}`, {
+      cause: error,
+    });
+  }
 }
 
 export async function selfSignMacApp(appPath: string, productFilename?: string): Promise<void> {

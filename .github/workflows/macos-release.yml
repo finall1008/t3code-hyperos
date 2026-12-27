@@ -145,7 +145,7 @@ jobs:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
           T3CODE_DESKTOP_PREBUILT_MAC_ICONS_DIR: ${{ github.workspace }}/.tmp-mac-icons
         run: >-
-          vp run dist:desktop:artifact --
+          node scripts/build-desktop-artifact.ts
           --platform mac
           --target dir
           --arch arm64
