@@ -1,4 +1,4 @@
-/** Snell's Law convex-squircle dual-zone Liquid Glass SVG filter matched 1:1 to composer size. */
+/** Snell's Law convex-squircle progressive Liquid Glass SVG filter matched 1:1 to composer size. */
 
 import { observeResize } from "./observeResize";
 
@@ -7,22 +7,26 @@ export const COMPOSER_GLASS_FILTER_ID = "t3-macos-composer-liquid-glass";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const COMPOSER_RADIUS = 22;
 const COMPOSER_BEVEL_WIDTH = 18;
-const COMPOSER_GLASS_THICKNESS = 52;
+const COMPOSER_GLASS_THICKNESS = 36;
 const COMPOSER_REFRACTIVE_INDEX = 1.5;
 const COMPOSER_PROFILE_SAMPLES = 128;
-const COMPOSER_SCALE_RATIO = 0.78;
+const COMPOSER_SCALE_RATIO = 0.62;
 const COMPOSER_SPECULAR_ANGLE = -Math.PI / 3;
-const COMPOSER_RIM_BLUR_STD_DEV = 1.4;
-const COMPOSER_CENTER_BLUR_STD_DEV = 9.5;
-// Smoothly ramp from crystal-clear refractive outer lip (0..10px) into silky readable frost (10..22px).
-const CENTER_FROST_START_PX = 9;
-const CENTER_FROST_END_PX = 21;
+const COMPOSER_RIM_BLUR_STD_DEV = 2.8;
+const COMPOSER_MID_BLUR_STD_DEV = 9;
+const COMPOSER_CENTER_BLUR_STD_DEV = 22;
+// Three-stage progressive frost: curved refractive lip -> mid bevel blur -> deep frosted center.
+const MID_FROST_START_PX = 2;
+const MID_FROST_END_PX = 18;
+const CENTER_FROST_START_PX = 10;
+const CENTER_FROST_END_PX = 34;
 const SIZE_QUANTUM_PX = 4;
 const MAX_CACHE_ENTRIES = 16;
 
 interface CachedGlassMaps {
   readonly displacementUrl: string;
   readonly specularUrl: string;
+  readonly midMaskUrl: string;
   readonly centerMaskUrl: string;
   readonly maxDisplacement: number;
 }
@@ -38,9 +42,12 @@ function convexSquircleSurface(x: number): number {
   return Math.pow(Math.max(0, 1 - oneMinusX * oneMinusX * oneMinusX * oneMinusX), 0.25);
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
+/** C² quintic ramp (zero 1st and 2nd derivatives at endpoints) to avoid Mach-band creases. */
+function smootherstep(edge0: number, edge1: number, x: number): number {
+  const span = edge1 - edge0;
+  if (span <= 0) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / span));
+  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 /**
@@ -117,8 +124,14 @@ function buildRoundedRectMaps(
     if (!ctx) return null;
 
     const { values: profile, maxDisplacement } = getSnellRefractionProfile();
-    const effectiveRadius = Math.min(radius, Math.floor(Math.min(width, height) / 2));
+    const minSide = Math.min(width, height);
+    const effectiveRadius = Math.min(radius, Math.floor(minSide / 2));
     const effectiveBezel = Math.min(bezelWidth, effectiveRadius);
+    const effectiveMidEnd = Math.min(MID_FROST_END_PX, minSide * 0.32);
+    const effectiveCenterEnd = Math.max(
+      effectiveMidEnd,
+      Math.min(CENTER_FROST_END_PX, minSide * 0.46),
+    );
 
     const rPx = effectiveRadius * dpr;
     const bPx = effectiveBezel * dpr;
@@ -126,12 +139,12 @@ function buildRoundedRectMaps(
     const outerRSq = (rPx + dpr) * (rPx + dpr);
     const innerR = Math.max(0, rPx - bPx);
     const innerRSq = innerR * innerR;
-    const flatW = pixelW - rPx * 2;
-    const flatH = pixelH - rPx * 2;
     const halfW = pixelW / 2;
     const halfH = pixelH / 2;
-    const frostStartPx = CENTER_FROST_START_PX * dpr;
-    const frostEndPx = CENTER_FROST_END_PX * dpr;
+    const midStartPx = MID_FROST_START_PX * dpr;
+    const midEndPx = effectiveMidEnd * dpr;
+    const centerStartPx = Math.min(CENTER_FROST_START_PX, effectiveCenterEnd - 2) * dpr;
+    const centerEndPx = effectiveCenterEnd * dpr;
 
     // 1. Snell displacement map (neutral = R:128, G:128, B:0, A:255)
     const dispImage = ctx.createImageData(pixelW, pixelH);
@@ -144,43 +157,54 @@ function buildRoundedRectMaps(
     const lightX = Math.cos(COMPOSER_SPECULAR_ANGLE);
     const lightY = Math.sin(COMPOSER_SPECULAR_ANGLE);
     const outerEdgeSpan = Math.sqrt(outerRSq) - rPx;
-    const rimFeather = Math.max(1, 1.5 * dpr);
+    const rimFeather = Math.max(1, 2.0 * dpr);
 
-    // 3. Soft center frost mask (transparent on outer refractive lip, opaque across typing center)
+    // 3. Progressive mid-bevel and deep-center frost masks
+    const midImage = ctx.createImageData(pixelW, pixelH);
+    const midData = midImage.data;
     const centerImage = ctx.createImageData(pixelW, pixelH);
     const centerData = centerImage.data;
 
     for (let y = 0; y < pixelH; y += 1) {
-      const isTop = y < rPx;
-      const isBottom = y >= pixelH - rPx;
-      const dy = isTop ? y - rPx : isBottom ? y - rPx - flatH : 0;
+      const py = y + 0.5;
+      const isTop = py < rPx;
+      const isBottom = py > pixelH - rPx;
+      const dy = isTop ? py - rPx : isBottom ? py - (pixelH - rPx) : 0;
       const dySq = dy * dy;
 
-      const ay = Math.abs(y + 0.5 - halfH);
+      const ay = Math.abs(py - halfH);
       const qy = ay - (halfH - rPx);
       const my = qy > 0 ? qy : 0;
 
       for (let x = 0; x < pixelW; x += 1) {
         const idx = (y * pixelW + x) * 4;
+        const px = x + 0.5;
 
-        // Exact inward distance from rounded-rect boundary for smooth center frost feathering
-        const ax = Math.abs(x + 0.5 - halfW);
+        // Exact inward distance from rounded-rect boundary for C² progressive frost feathering
+        const ax = Math.abs(px - halfW);
         const qx = ax - (halfW - rPx);
         const mx = qx > 0 ? qx : 0;
         const inwardDist = -(Math.hypot(mx, my) + Math.min(Math.max(qx, qy), 0) - rPx);
 
-        if (inwardDist > frostStartPx) {
-          const frostWeight = smoothstep(frostStartPx, frostEndPx, inwardDist);
-          const alpha = Math.round(frostWeight * 255);
+        if (inwardDist > midStartPx) {
+          const midWeight = smootherstep(midStartPx, midEndPx, inwardDist);
+          midData[idx] = 255;
+          midData[idx + 1] = 255;
+          midData[idx + 2] = 255;
+          midData[idx + 3] = Math.round(midWeight * 255);
+        }
+
+        if (inwardDist > centerStartPx) {
+          const centerWeight = smootherstep(centerStartPx, centerEndPx, inwardDist);
           centerData[idx] = 255;
           centerData[idx + 1] = 255;
           centerData[idx + 2] = 255;
-          centerData[idx + 3] = alpha;
+          centerData[idx + 3] = Math.round(centerWeight * 255);
         }
 
-        const isLeft = x < rPx;
-        const isRight = x >= pixelW - rPx;
-        const dx = isLeft ? x - rPx : isRight ? x - rPx - flatW : 0;
+        const isLeft = px < rPx;
+        const isRight = px > pixelW - rPx;
+        const dx = isLeft ? px - rPx : isRight ? px - (pixelW - rPx) : 0;
         const distSq = dx * dx + dySq;
 
         if (distSq > outerRSq || distSq < innerRSq || distSq < 1e-6) continue;
@@ -209,11 +233,10 @@ function buildRoundedRectMaps(
           const rimProfile = Math.sqrt(Math.max(0, 1 - (1 - rimT) * (1 - rimT)));
           const dot = Math.abs(nx * lightX - ny * lightY);
           const coefficient = dot * rimProfile;
-          const color = Math.round(255 * coefficient);
-          const alpha = Math.round(color * coefficient * aa);
-          specData[idx] = color;
-          specData[idx + 1] = color;
-          specData[idx + 2] = color;
+          const alpha = Math.round(255 * coefficient * coefficient * aa);
+          specData[idx] = 255;
+          specData[idx + 1] = 255;
+          specData[idx + 2] = 255;
           specData[idx + 3] = alpha;
         }
       }
@@ -227,12 +250,17 @@ function buildRoundedRectMaps(
     const specularUrl = canvas.toDataURL("image/png");
 
     ctx.clearRect(0, 0, pixelW, pixelH);
+    ctx.putImageData(midImage, 0, 0);
+    const midMaskUrl = canvas.toDataURL("image/png");
+
+    ctx.clearRect(0, 0, pixelW, pixelH);
     ctx.putImageData(centerImage, 0, 0);
     const centerMaskUrl = canvas.toDataURL("image/png");
 
     const result: CachedGlassMaps = {
       displacementUrl,
       specularUrl,
+      midMaskUrl,
       centerMaskUrl,
       maxDisplacement,
     };
@@ -277,6 +305,7 @@ export function attachMacosComposerLiquidGlass(): () => void {
   const feRimBlur = document.createElementNS(SVG_NS, "feGaussianBlur");
   feRimBlur.setAttribute("in", "SourceGraphic");
   feRimBlur.setAttribute("stdDeviation", String(COMPOSER_RIM_BLUR_STD_DEV));
+  feRimBlur.setAttribute("edgeMode", "duplicate");
   feRimBlur.setAttribute("result", "rim_soft");
 
   const feDispImage = document.createElementNS(SVG_NS, "feImage");
@@ -292,10 +321,36 @@ export function attachMacosComposerLiquidGlass(): () => void {
   feDisp.setAttribute("yChannelSelector", "G");
   feDisp.setAttribute("result", "displaced");
 
-  // 2. Silky frosted center branch for crisp input & toolbar readability
+  // 2. Mid-bevel progressive blur bridging refracted edge smoothly into the frosted interior
+  const feMidBlur = document.createElementNS(SVG_NS, "feGaussianBlur");
+  feMidBlur.setAttribute("in", "displaced");
+  feMidBlur.setAttribute("stdDeviation", String(COMPOSER_MID_BLUR_STD_DEV));
+  feMidBlur.setAttribute("edgeMode", "duplicate");
+  feMidBlur.setAttribute("result", "mid_frosted");
+
+  const feMidMask = document.createElementNS(SVG_NS, "feImage");
+  feMidMask.setAttribute("x", "0");
+  feMidMask.setAttribute("y", "0");
+  feMidMask.setAttribute("preserveAspectRatio", "none");
+  feMidMask.setAttribute("result", "mid_mask");
+
+  const feMaskedMid = document.createElementNS(SVG_NS, "feComposite");
+  feMaskedMid.setAttribute("in", "mid_frosted");
+  feMaskedMid.setAttribute("in2", "mid_mask");
+  feMaskedMid.setAttribute("operator", "in");
+  feMaskedMid.setAttribute("result", "mid_frosted_masked");
+
+  const feWithMid = document.createElementNS(SVG_NS, "feBlend");
+  feWithMid.setAttribute("in", "mid_frosted_masked");
+  feWithMid.setAttribute("in2", "displaced");
+  feWithMid.setAttribute("mode", "normal");
+  feWithMid.setAttribute("result", "with_mid_frost");
+
+  // 3. High-blur frosted center branch for crisp input & toolbar readability without an opaque inner cutout
   const feCenterBlur = document.createElementNS(SVG_NS, "feGaussianBlur");
-  feCenterBlur.setAttribute("in", "displaced");
+  feCenterBlur.setAttribute("in", "SourceGraphic");
   feCenterBlur.setAttribute("stdDeviation", String(COMPOSER_CENTER_BLUR_STD_DEV));
+  feCenterBlur.setAttribute("edgeMode", "duplicate");
   feCenterBlur.setAttribute("result", "frosted_center");
 
   const feCenterMask = document.createElementNS(SVG_NS, "feImage");
@@ -312,33 +367,15 @@ export function attachMacosComposerLiquidGlass(): () => void {
 
   const feDualGlass = document.createElementNS(SVG_NS, "feBlend");
   feDualGlass.setAttribute("in", "center_frosted_masked");
-  feDualGlass.setAttribute("in2", "displaced");
+  feDualGlass.setAttribute("in2", "with_mid_frost");
   feDualGlass.setAttribute("mode", "normal");
   feDualGlass.setAttribute("result", "dual_glass");
 
-  // 3. Soft translucent readability glaze strictly across the center mask (keeps outer rim crystal clear)
-  const feCenterFlood = document.createElementNS(SVG_NS, "feFlood");
-  feCenterFlood.setAttribute("flood-color", "#ffffff");
-  feCenterFlood.setAttribute("flood-opacity", "0.62");
-  feCenterFlood.setAttribute("result", "center_glaze_fill");
-
-  const feCenterGlaze = document.createElementNS(SVG_NS, "feComposite");
-  feCenterGlaze.setAttribute("in", "center_glaze_fill");
-  feCenterGlaze.setAttribute("in2", "center_mask");
-  feCenterGlaze.setAttribute("operator", "in");
-  feCenterGlaze.setAttribute("result", "center_glaze");
-
-  const feWithGlaze = document.createElementNS(SVG_NS, "feBlend");
-  feWithGlaze.setAttribute("in", "center_glaze");
-  feWithGlaze.setAttribute("in2", "dual_glass");
-  feWithGlaze.setAttribute("mode", "normal");
-  feWithGlaze.setAttribute("result", "glass_with_glaze");
-
-  // 4. kube.io saturated optical caustic rim + directional Fresnel specular sheen
+  // 4. Subtle optical caustic rim + directional Fresnel specular sheen
   const feSaturate = document.createElementNS(SVG_NS, "feColorMatrix");
   feSaturate.setAttribute("in", "displaced");
   feSaturate.setAttribute("type", "saturate");
-  feSaturate.setAttribute("values", "4.5");
+  feSaturate.setAttribute("values", "1.75");
   feSaturate.setAttribute("result", "displaced_saturated");
 
   const feSpecImage = document.createElementNS(SVG_NS, "feImage");
@@ -358,12 +395,12 @@ export function attachMacosComposerLiquidGlass(): () => void {
   feSpecFade.setAttribute("result", "specular_faded");
   const feFuncA = document.createElementNS(SVG_NS, "feFuncA");
   feFuncA.setAttribute("type", "linear");
-  feFuncA.setAttribute("slope", "0.34");
+  feFuncA.setAttribute("slope", "0.30");
   feSpecFade.appendChild(feFuncA);
 
   const feBlendSat = document.createElementNS(SVG_NS, "feBlend");
   feBlendSat.setAttribute("in", "specular_saturated");
-  feBlendSat.setAttribute("in2", "glass_with_glaze");
+  feBlendSat.setAttribute("in2", "dual_glass");
   feBlendSat.setAttribute("mode", "normal");
   feBlendSat.setAttribute("result", "withSaturation");
 
@@ -376,13 +413,14 @@ export function attachMacosComposerLiquidGlass(): () => void {
     feRimBlur,
     feDispImage,
     feDisp,
+    feMidBlur,
+    feMidMask,
+    feMaskedMid,
+    feWithMid,
     feCenterBlur,
     feCenterMask,
     feMaskedCenter,
     feDualGlass,
-    feCenterFlood,
-    feCenterGlaze,
-    feWithGlaze,
     feSaturate,
     feSpecImage,
     feSpecSat,
@@ -395,7 +433,8 @@ export function attachMacosComposerLiquidGlass(): () => void {
 
   let disposed = false;
   let rafId = 0;
-  let lastSizeKey = "";
+  let lastMapKey = "";
+  let lastElementSizeKey = "";
   let lastDarkMode: boolean | null = null;
   let observedTarget: HTMLElement | null = null;
   let stopTargetResize: (() => void) | null = null;
@@ -407,38 +446,51 @@ export function attachMacosComposerLiquidGlass(): () => void {
   };
 
   const applyForDimensions = (rawWidth: number, rawHeight: number) => {
-    const width = quantizeDimension(rawWidth);
-    const height = quantizeDimension(rawHeight);
+    const exactWidth = Math.max(32, Math.round(rawWidth));
+    const exactHeight = Math.max(32, Math.round(rawHeight));
+    const mapWidth = quantizeDimension(rawWidth);
+    const mapHeight = quantizeDimension(rawHeight);
     const isDark = document.documentElement.classList.contains("dark");
     const dpr = Math.min(2, Math.max(1, Math.round(window.devicePixelRatio || 1)));
-    const sizeKey = `${width}x${height}:${dpr}`;
+    const mapKey = `${mapWidth}x${mapHeight}:${dpr}`;
+    const elementSizeKey = `${exactWidth}x${exactHeight}`;
 
-    if (sizeKey !== lastSizeKey) {
-      const maps = buildRoundedRectMaps(width, height, COMPOSER_RADIUS, COMPOSER_BEVEL_WIDTH, dpr);
+    if (mapKey !== lastMapKey) {
+      const maps = buildRoundedRectMaps(
+        mapWidth,
+        mapHeight,
+        COMPOSER_RADIUS,
+        COMPOSER_BEVEL_WIDTH,
+        dpr,
+      );
       if (!maps) return;
-      lastSizeKey = sizeKey;
+      lastMapKey = mapKey;
 
       feDispImage.setAttribute("href", maps.displacementUrl);
-      feDispImage.setAttribute("width", String(width));
-      feDispImage.setAttribute("height", String(height));
-
       feSpecImage.setAttribute("href", maps.specularUrl);
-      feSpecImage.setAttribute("width", String(width));
-      feSpecImage.setAttribute("height", String(height));
-
+      feMidMask.setAttribute("href", maps.midMaskUrl);
       feCenterMask.setAttribute("href", maps.centerMaskUrl);
-      feCenterMask.setAttribute("width", String(width));
-      feCenterMask.setAttribute("height", String(height));
-
       feDisp.setAttribute("scale", (maps.maxDisplacement * COMPOSER_SCALE_RATIO).toFixed(2));
+    }
+
+    if (elementSizeKey !== lastElementSizeKey) {
+      lastElementSizeKey = elementSizeKey;
+      const widthAttr = String(exactWidth);
+      const heightAttr = String(exactHeight);
+      feDispImage.setAttribute("width", widthAttr);
+      feDispImage.setAttribute("height", heightAttr);
+      feSpecImage.setAttribute("width", widthAttr);
+      feSpecImage.setAttribute("height", heightAttr);
+      feMidMask.setAttribute("width", widthAttr);
+      feMidMask.setAttribute("height", heightAttr);
+      feCenterMask.setAttribute("width", widthAttr);
+      feCenterMask.setAttribute("height", heightAttr);
     }
 
     if (lastDarkMode !== isDark) {
       lastDarkMode = isDark;
-      feCenterFlood.setAttribute("flood-color", isDark ? "#18181c" : "#ffffff");
-      feCenterFlood.setAttribute("flood-opacity", isDark ? "0.66" : "0.64");
-      feSaturate.setAttribute("values", isDark ? "5" : "4.2");
-      feFuncA.setAttribute("slope", isDark ? "0.30" : "0.36");
+      feSaturate.setAttribute("values", isDark ? "1.45" : "1.75");
+      feFuncA.setAttribute("slope", isDark ? "0.19" : "0.30");
     }
   };
 
@@ -472,7 +524,7 @@ export function attachMacosComposerLiquidGlass(): () => void {
       }
     }
 
-    if (!lastSizeKey) {
+    if (!lastMapKey) {
       applyForDimensions(720, 112);
     }
   };
