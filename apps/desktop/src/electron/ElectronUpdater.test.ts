@@ -76,7 +76,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           checkForUpdates.mockClear();
           checkForUpdates.mockImplementationOnce(() => true);
           const slow = yield* updater.prepareInstall.pipe(Effect.flip, Effect.forkChild);
-          yield* TestClock.adjust("45 seconds");
+          yield* TestClock.adjust("120 seconds");
           assert.equal((yield* Fiber.join(slow))._tag, "ElectronUpdaterQuitAndInstallError");
           const retry = yield* updater.prepareInstall.pipe(
             Effect.forkChild({ startImmediately: true }),

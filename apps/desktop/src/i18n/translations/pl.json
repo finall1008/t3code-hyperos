@@ -132,6 +132,7 @@
   "461d2709ee66419a": ["O aplikacji ", ["appName"]],
   "7899be6b2ab267c9": "Sprawdź aktualizacje...",
   "87111169e6f002e4": "Ustawienia...",
+  "a91bb87c2683b7b2": "Liquid Glass Control Center...",
   "4a68edd86ac8138e": "Usługi",
   "ea5807311cde5ccb": ["Ukryj ", ["appName"]],
   "ed6261c81e85b1be": "Ukryj pozostałe",
@@ -192,6 +193,7 @@
   "7b82ecc522028dbb": "Kopiuj obraz",
   "a99041bf11de0677": "Konfiguracja pulpitu",
   "4188ef53a7b02ef1": "Obrazy",
+  "423bf0fb5c489b8d": "Confirm",
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania"

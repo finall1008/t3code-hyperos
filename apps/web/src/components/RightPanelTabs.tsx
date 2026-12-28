@@ -1500,12 +1500,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     });
 
     setAddSurfaceMenuOpen(true);
-    let selected: string | null = null;
-    try {
-      selected = await showMacosNativeMenu(items, anchor, source);
-    } finally {
-      setAddSurfaceMenuOpen(false);
-    }
+    const selected = await showMacosNativeMenu(items, anchor, source).catch(() => null);
+    setAddSurfaceMenuOpen(false);
     if (!selected) return;
     if (selected.startsWith("browser-profile:")) {
       props.onAddBrowserInProfile(selected.slice("browser-profile:".length));

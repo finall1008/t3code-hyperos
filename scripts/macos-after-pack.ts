@@ -7,7 +7,15 @@ import * as Schema from "effect/Schema";
 
 interface AfterPackContext {
   readonly appOutDir: string;
-  readonly packager: { readonly appInfo: { readonly productFilename: string } };
+  readonly packager: {
+    readonly appInfo: {
+      readonly productFilename: string;
+      readonly updaterCacheDirName?: string;
+    };
+    readonly config?: {
+      readonly publish?: ReadonlyArray<Record<string, unknown>> | Record<string, unknown> | null;
+    };
+  };
 }
 
 const prepareServerCompileCache: (context: AfterPackContext) => Promise<void> =
@@ -64,8 +72,38 @@ const pinUnpackedAssetTimes = Effect.fn("pinUnpackedAssetTimes")(function* (
   }
 });
 
+const ensureAppUpdateYml = Effect.fn("ensureAppUpdateYml")(function* (context: AfterPackContext) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const resourcesDir = path.join(
+    context.appOutDir,
+    `${context.packager.appInfo.productFilename}.app`,
+    "Contents/Resources",
+  );
+  const appUpdateYmlPath = path.join(resourcesDir, "app-update.yml");
+  if (yield* fs.exists(appUpdateYmlPath)) return;
+
+  // electron-builder skips app-update.yml for macOS `--target dir` cross-builds.
+  const rawPublish = context.packager.config?.publish;
+  const first = Array.isArray(rawPublish) ? rawPublish[0] : rawPublish;
+  if (!first || typeof first !== "object" || typeof first.provider !== "string") return;
+
+  const updaterCacheDirName = context.packager.appInfo.updaterCacheDirName ?? "hypercode-updater";
+  const lines: Array<string> = [];
+  for (const [key, value] of Object.entries({ ...first, updaterCacheDirName })) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      lines.push(`${key}: ${String(value)}`);
+    }
+  }
+  if (lines.length === 0) return;
+
+  yield* fs.makeDirectory(resourcesDir, { recursive: true });
+  yield* fs.writeFileString(appUpdateYmlPath, `${lines.join("\n")}\n`);
+});
+
 const afterPackEffect = Effect.fn("macosAfterPack")(function* (context: AfterPackContext) {
   yield* pinUnpackedAssetTimes(context);
+  yield* ensureAppUpdateYml(context);
   yield* Effect.tryPromise({
     try: () => prepareServerCompileCache(context),
     catch: (cause) => new ServerCompileCacheError({ cause }),

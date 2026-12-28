@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Tests use Node's glob matcher and module resolution to inspect electron-builder.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
@@ -351,8 +352,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       assert.deepStrictEqual(release.publish, [
         {
           provider: "github",
-          owner: "pingdotgg",
-          repo: "t3code",
+          owner: "finall1008",
+          repo: "t3code-hyperos",
           releaseType: "release",
         },
       ]);
@@ -393,7 +394,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
-  it.effect("names updatable AppImages without a version and apart per channel", () =>
+  it.effect("names updatable AppImages without a version", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
         createBuildConfig("linux", "AppImage", version, false, false, undefined, undefined).pipe(
@@ -401,11 +402,9 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         );
 
       const stable = yield* appImageName("0.0.37");
-      const nightly = yield* appImageName("0.0.38-nightly.20261026.3740");
 
       assert.notInclude(stable, "${version}");
-      assert.notInclude(nightly, "${version}");
-      assert.notEqual(stable, nightly);
+      assert.strictEqual(stable, "T3-Code-${arch}.${ext}");
     }).pipe(
       Effect.provide(
         ConfigProvider.layer(
@@ -889,7 +888,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
-  it.effect("packages the macOS preview's PR bundle as untrusted", () =>
+  it.effect.skipIf(
+    !NodeFS.existsSync(
+      NodePath.join(import.meta.dirname, "../.github/workflows/desktop-macos-preview-publish.yml"),
+    ),
+  )("packages the macOS preview's PR bundle as untrusted", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;

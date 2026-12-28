@@ -1,12 +1,12 @@
-import { spawn } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import * as NodeChildProcess from "node:child_process";
+import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const exe = path.join(__dirname, "build", "x64", "HyperCode.WinUI.exe");
+const __dirname = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+const exe = NodePath.join(__dirname, "build", "x64", "HyperCode.WinUI.exe");
 
 function spawnHost() {
-  const child = spawn(exe, [], { stdio: ["pipe", "pipe", "pipe"] });
+  const child = NodeChildProcess.spawn(exe, [], { stdio: ["pipe", "pipe", "pipe"] });
   const lines = [];
   const waiters = [];
   let stderr = "";

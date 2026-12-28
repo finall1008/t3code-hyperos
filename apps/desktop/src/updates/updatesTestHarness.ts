@@ -332,7 +332,11 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(layerFileSystem),
-    Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
+    Layer.provide(
+      DesktopUpdatePolicy.layerTest(
+        options.policy ?? { ...DesktopUpdatePolicy.unmanagedUpdatePolicy, allowNightly: true },
+      ),
+    ),
     Layer.provide(
       Layer.succeed(DesktopAlwaysOn.DesktopAlwaysOn, {
         isAlwaysOn: Effect.fn("DesktopAlwaysOn.isAlwaysOn")(function* () {

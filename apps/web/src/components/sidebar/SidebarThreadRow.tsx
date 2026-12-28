@@ -549,12 +549,8 @@ function SnoozeMenuButton(props: {
       });
 
       onOpenChange(true);
-      let selected: string | null = null;
-      try {
-        selected = await showMacosNativeMenu(items, anchorEl, source);
-      } finally {
-        onOpenChange(false);
-      }
+      const selected = await showMacosNativeMenu(items, anchorEl, source).catch(() => null);
+      onOpenChange(false);
       if (!selected) return;
       if (selected === "dismiss-woke") {
         onDismissWoke?.();

@@ -132,6 +132,7 @@
   "461d2709ee66419a": ["À propos de ", ["appName"]],
   "7899be6b2ab267c9": "Rechercher des mises à jour...",
   "87111169e6f002e4": "Paramètres...",
+  "a91bb87c2683b7b2": "Liquid Glass Control Center...",
   "4a68edd86ac8138e": "Services",
   "ea5807311cde5ccb": ["Masquer ", ["appName"]],
   "ed6261c81e85b1be": "Masquer les autres",
@@ -192,6 +193,7 @@
   "7b82ecc522028dbb": "Copier l’image",
   "a99041bf11de0677": "Configuration du bureau",
   "4188ef53a7b02ef1": "Images",
+  "423bf0fb5c489b8d": "Confirm",
   "c38ec1ad5100c82e": "Mise à jour manuelle requise",
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "9836bb67559ddebc": "Voir les téléchargements"

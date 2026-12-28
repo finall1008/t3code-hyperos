@@ -413,12 +413,8 @@ export function SidebarThreadGroup(props: {
     );
 
     setMenuOpen(true);
-    let selected: string | null = null;
-    try {
-      selected = await showMacosNativeMenu(items, anchor, source);
-    } finally {
-      setMenuOpen(false);
-    }
+    const selected = await showMacosNativeMenu(items, anchor, source).catch(() => null);
+    setMenuOpen(false);
     if (!selected) return;
     if (selected.startsWith("new-thread:")) {
       const idx = Number.parseInt(selected.slice("new-thread:".length), 10);

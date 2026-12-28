@@ -196,6 +196,12 @@ jobs:
           --build-version "$APP_VERSION"
           --output-dir release-app
 
+      - name: Verify embedded macOS update feed config
+        run: |
+          set -euo pipefail
+          test -s release-app/mac-arm64/HyperCode.app/Contents/Resources/app-update.yml
+          cat release-app/mac-arm64/HyperCode.app/Contents/Resources/app-update.yml
+
       - name: Sign HyperCode.app inside-out with fixed release cert
         env:
           T3CODE_MACOS_SELF_SIGN_P12_BASE64: ${{ secrets.MACOS_RELEASE_P12_BASE64 }}

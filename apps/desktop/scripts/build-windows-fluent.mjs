@@ -56,14 +56,12 @@ function matchesPeMachine(filePath, expectedMachine) {
 function findVsInstallationPath() {
   const candidates = [
     NodePath.join(
-      // oxlint-disable-next-line t3code/no-global-process-runtime -- Reading standard Visual Studio installer env vars.
       process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
       "Microsoft Visual Studio",
       "Installer",
       "vswhere.exe",
     ),
     NodePath.join(
-      // oxlint-disable-next-line t3code/no-global-process-runtime -- Reading standard Visual Studio installer env vars.
       process.env.ProgramFiles ?? "C:\\Program Files",
       "Microsoft Visual Studio",
       "Installer",
@@ -126,7 +124,6 @@ function resolveDotnetExecutable() {
     return "dotnet";
   } catch {}
   const fallback = NodePath.join(
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- Checking default Windows dotnet install path.
     process.env.ProgramFiles ?? "C:\\Program Files",
     "dotnet",
     "dotnet.exe",
@@ -253,7 +250,6 @@ if (hostPlatform !== "win32") {
     const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-windows-fluent-"));
     const tempDll = NodePath.join(tempDir, "t3_windows_fluent.dll");
     const tempLib = NodePath.join(tempDir, "t3_windows_fluent.lib");
-    // oxlint-disable-next-line t3code/no-global-process-runtime -- Unique staging suffix for atomic replace.
     const stagingOutput = `${output}.${process.pid}.tmp`;
 
     try {

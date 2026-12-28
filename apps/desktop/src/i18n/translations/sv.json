@@ -132,6 +132,7 @@
   "461d2709ee66419a": ["Om ", ["appName"]],
   "7899be6b2ab267c9": "Sök efter uppdateringar...",
   "87111169e6f002e4": "Inställningar...",
+  "a91bb87c2683b7b2": "Liquid Glass Control Center...",
   "4a68edd86ac8138e": "Tjänster",
   "ea5807311cde5ccb": ["Dölj ", ["appName"]],
   "ed6261c81e85b1be": "Göm andra",
@@ -192,6 +193,7 @@
   "7b82ecc522028dbb": "Kopiera bild",
   "a99041bf11de0677": "Skrivbordskonfiguration",
   "4188ef53a7b02ef1": "Bilder",
+  "423bf0fb5c489b8d": "Confirm",
   "c38ec1ad5100c82e": "Manuell uppdatering krävs",
   "50423d47fe8e463f": "Den här kopian kan inte installera uppdateringar. Kör AppImage-filen direkt eller installera .deb-paketet på Ubuntu eller Debian.",
   "9836bb67559ddebc": "Öppna nedladdningssidan"

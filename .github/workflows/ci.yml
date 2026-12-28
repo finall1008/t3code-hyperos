@@ -1,7 +1,5 @@
 name: CI
 
-# This fork ships only the Android app, so CI checks the mobile app and the
-# workspace packages it builds from.
 on:
   push:
     branches: [main]
@@ -32,6 +30,15 @@ jobs:
       # Format, lint and type errors in one pass, with the Effect diagnostics.
       - name: Check
         run: vpr check
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/web/package.json') }}
+
+      - name: Install Playwright Chromium
+        run: vp exec --filter @t3tools/web -- playwright install --with-deps chromium
 
       - name: Test
         run: vp run -r test
