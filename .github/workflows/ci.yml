@@ -37,8 +37,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/web/package.json') }}
 
-      - name: Install Playwright Chromium
-        run: vp exec --filter @t3tools/web -- playwright install --with-deps chromium
+      - name: Install Playwright Chromium and Linux native test deps
+        run: |
+          vp exec --filter @t3tools/web -- playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends libsecret-1-dev
 
       - name: Test
         run: vp run -r test
