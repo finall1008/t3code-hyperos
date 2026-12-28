@@ -1369,6 +1369,17 @@ export interface DesktopBridge {
     updateThreadDetailsOverlay?: (state: DesktopMacosThreadDetailsOverlay) => Promise<void>;
     onEvent: (listener: (event: DesktopMacosNativeUiEvent) => void) => () => void;
   };
+  /** Native Windows 11 WinUI 3 / DWM Mica & Acrylic Fluent Design controller. */
+  windowsFluent?: {
+    getCapabilities: () => DesktopWindowsFluentCapabilities;
+    getSystemPalette: () => DesktopWindowsFluentPalette | null;
+    updateSidebarRect: (rect: DesktopWindowsFluentSidebarRect) => Promise<void>;
+    setBackdropAppearance: (appearance: DesktopWindowsFluentAppearance) => Promise<void>;
+    showInfoBar: (info: DesktopWindowsFluentInfoBar) => Promise<void>;
+    openControlCenter: (input?: DesktopWindowsFluentControlCenterInput) => Promise<void>;
+    onSystemPaletteChange: (listener: (palette: DesktopWindowsFluentPalette) => void) => () => void;
+    onPreferencesChange: (listener: (prefs: DesktopWindowsFluentPreferences) => void) => () => void;
+  };
 }
 
 export const DesktopMacosGlassMaterialSchema = Schema.Literals([
@@ -1652,6 +1663,80 @@ export type DesktopMacosNativeUiEvent =
   | { readonly type: "titlebar-control-action"; readonly id: string }
   | { readonly type: "thread-details-action"; readonly actionId: string }
   | { readonly type: "thread-details-context-menu"; readonly x: number; readonly y: number };
+
+export const DesktopWindowsFluentBackdropMaterialSchema = Schema.Literals([
+  "mica-alt",
+  "mica",
+  "acrylic",
+  "none",
+]);
+export type DesktopWindowsFluentBackdropMaterial =
+  typeof DesktopWindowsFluentBackdropMaterialSchema.Type;
+
+export const DesktopWindowsFluentCapabilitiesSchema = Schema.Struct({
+  available: Schema.Boolean,
+  mica: Schema.Boolean,
+  micaAlt: Schema.Boolean,
+  acrylic: Schema.Boolean,
+  roundedCorners: Schema.Boolean,
+  winrtPalette: Schema.Boolean,
+  winuiHost: Schema.Boolean,
+  winuiComponents: Schema.Array(Schema.String),
+});
+export type DesktopWindowsFluentCapabilities = typeof DesktopWindowsFluentCapabilitiesSchema.Type;
+
+export const DesktopWindowsFluentPaletteSchema = Schema.Struct({
+  accent: Schema.String,
+  accentLight1: Schema.String,
+  accentLight2: Schema.String,
+  accentLight3: Schema.String,
+  accentDark1: Schema.String,
+  accentDark2: Schema.String,
+  accentDark3: Schema.String,
+  transparencyEnabled: Schema.Boolean,
+  highContrast: Schema.Boolean,
+  isDarkSystem: Schema.Boolean,
+  buildNumber: Schema.Number,
+});
+export type DesktopWindowsFluentPalette = typeof DesktopWindowsFluentPaletteSchema.Type;
+
+export const DesktopWindowsFluentSidebarRectSchema = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  cornerRadius: Schema.Number,
+  visible: Schema.Boolean,
+});
+export type DesktopWindowsFluentSidebarRect = typeof DesktopWindowsFluentSidebarRectSchema.Type;
+
+export const DesktopWindowsFluentAppearanceSchema = Schema.Struct({
+  isDark: Schema.Boolean,
+  material: Schema.optionalKey(DesktopWindowsFluentBackdropMaterialSchema),
+  backdropColor: Schema.optionalKey(Schema.String),
+});
+export type DesktopWindowsFluentAppearance = typeof DesktopWindowsFluentAppearanceSchema.Type;
+
+export const DesktopWindowsFluentInfoBarSchema = Schema.Struct({
+  title: Schema.String,
+  message: Schema.String,
+  severity: Schema.optionalKey(Schema.Literals(["informational", "success", "warning", "error"])),
+  durationMs: Schema.optionalKey(Schema.Number),
+});
+export type DesktopWindowsFluentInfoBar = typeof DesktopWindowsFluentInfoBarSchema.Type;
+
+export const DesktopWindowsFluentPreferencesSchema = Schema.Struct({
+  material: DesktopWindowsFluentBackdropMaterialSchema,
+  compactDensity: Schema.Boolean,
+});
+export type DesktopWindowsFluentPreferences = typeof DesktopWindowsFluentPreferencesSchema.Type;
+
+export const DesktopWindowsFluentControlCenterInputSchema = Schema.Struct({
+  material: Schema.optionalKey(DesktopWindowsFluentBackdropMaterialSchema),
+  compactDensity: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopWindowsFluentControlCenterInput =
+  typeof DesktopWindowsFluentControlCenterInputSchema.Type;
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */
 export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = "__t3DesktopPreviewRecordingCapture";

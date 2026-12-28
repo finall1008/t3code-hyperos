@@ -74,6 +74,12 @@ import {
   macosNativeUiUpdateMenuBarState,
   macosNativeUiUpdateTitlebarControlsOverlay,
   macosNativeUiUpdateThreadDetailsOverlay,
+  windowsFluentGetCapabilities,
+  windowsFluentGetPalette,
+  windowsFluentUpdateSidebarRect,
+  windowsFluentSetBackdropAppearance,
+  windowsFluentShowInfoBar,
+  windowsFluentOpenControlCenter,
   openExternal,
   readMedia,
   takeWslImagePaste,
@@ -165,6 +171,12 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(macosNativeUiUpdateMenuBarState);
   yield* ipc.handle(macosNativeUiUpdateTitlebarControlsOverlay);
   yield* ipc.handle(macosNativeUiUpdateThreadDetailsOverlay);
+  yield* ipc.handleSync(windowsFluentGetCapabilities);
+  yield* ipc.handleSync(windowsFluentGetPalette);
+  yield* ipc.handle(windowsFluentUpdateSidebarRect);
+  yield* ipc.handle(windowsFluentSetBackdropAppearance);
+  yield* ipc.handle(windowsFluentShowInfoBar);
+  yield* ipc.handle(windowsFluentOpenControlCenter);
   yield* ipc.handleSync(getLocalEnvironmentBootstraps);
   yield* ipc.handleSync(getLocalEnvironmentEnabled);
   yield* ipc.handle(setLocalEnvironmentEnabled);

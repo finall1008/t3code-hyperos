@@ -1,0 +1,168 @@
+name: Windows Release
+
+# Tag triggers:
+# - `windows-v*`: Windows-only x64 NSIS release (keeps GitHub Latest untouched so macOS auto-update stays intact).
+# - `v*`: combined release shared with other platforms (updates GitHub Latest).
+# Manual runs (`workflow_dispatch`) keep artifacts only unless `publish_release` is true.
+on:
+  push:
+    tags: ["windows-v*", "v*"]
+  workflow_dispatch:
+    inputs:
+      build_version:
+        description: Optional desktop build version override (defaults to semver tag or apps/desktop/package.json)
+        required: false
+        default: ""
+      publish_release:
+        description: Publish a GitHub Release instead of only uploading workflow artifacts
+        type: boolean
+        required: false
+        default: false
+      release_tag:
+        description: Optional release tag when publish_release=true (defaults to windows-v<APP_VERSION>)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Build Windows x64 NSIS release
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      T3CODE_RELAY_URL: https://relay.t3.codes
+      T3CODE_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsudDMuY29kZXMk
+      T3CODE_CLERK_JWT_TEMPLATE: t3-relay
+      VITE_T3CODE_RELAY_URL: https://relay.t3.codes
+      VITE_CLERK_PUBLISHABLE_KEY: pk_live_Y2xlcmsudDMuY29kZXMk
+      VITE_CLERK_JWT_TEMPLATE: t3-relay
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        shell: bash
+        env:
+          INPUT_BUILD_VERSION: ${{ inputs.build_version }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release_tag="$GITHUB_REF_NAME"
+          elif [ "$INPUT_PUBLISH_RELEASE" = true ]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          else
+            release_tag=""
+          fi
+
+          stripped_tag="${release_tag#windows-}"
+          if [ -n "$INPUT_BUILD_VERSION" ]; then
+            app_version="$INPUT_BUILD_VERSION"
+          elif [ -n "$stripped_tag" ] && [[ "$stripped_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            app_version="${stripped_tag#v}"
+          else
+            app_version="$(jq -r '.version' apps/desktop/package.json)"
+          fi
+
+          if [ "$INPUT_PUBLISH_RELEASE" = true ] && [ -z "$release_tag" ]; then
+            release_tag="windows-v$app_version"
+            stripped_tag="v$app_version"
+          fi
+
+          if [ -n "$release_tag" ]; then
+            release_version="${stripped_tag#v}"
+            if [[ "$release_tag" == v* ]]; then
+              release_name="HyperCode $release_version"
+              make_latest="true"
+            else
+              release_name="HyperCode Windows $release_version"
+              make_latest="false"
+            fi
+          else
+            release_version="$app_version"
+            release_name="HyperCode Windows $app_version"
+            make_latest="false"
+          fi
+
+          echo "APP_VERSION=$app_version" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=$release_name" >> "$GITHUB_ENV"
+          echo "MAKE_LATEST=$make_latest" >> "$GITHUB_ENV"
+          echo "Resolved APP_VERSION=$app_version RELEASE_TAG=${release_tag:-<none>} RELEASE_NAME=$release_name MAKE_LATEST=$make_latest"
+
+      - name: Set up .NET SDK for WinUI 3 companion host
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Set up Rust for x86_64-pc-windows-msvc
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Build Windows C++/WinRT Fluent DLL and WinUI 3 host
+        shell: bash
+        run: node apps/desktop/scripts/build-windows-fluent.mjs --arch x64 --require-host
+
+      - name: Build Windows resource monitor
+        shell: bash
+        run: >-
+          cargo build --locked --release
+          --target x86_64-pc-windows-msvc
+          --manifest-path native/resource-monitor/Cargo.toml
+
+      - name: Build desktop and server bundles
+        shell: bash
+        run: vp run build:desktop:bundle
+
+      - name: Package Windows x64 NSIS installer
+        shell: bash
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+        run: |
+          set -euo pipefail
+          node scripts/build-desktop-artifact.ts \
+            --platform win \
+            --target nsis \
+            --arch x64 \
+            --skip-build \
+            --build-version "$APP_VERSION" \
+            --output-dir dist-windows
+          rm -f dist-windows/builder-debug.yml
+          (cd dist-windows && sha256sum "HyperCode-${APP_VERSION}-x64.exe" > "HyperCode-${APP_VERSION}-x64.exe.sha256")
+          ls -la dist-windows
+
+      - name: Save Windows release artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: HyperCode-Windows-${{ env.APP_VERSION }}-x64
+          path: dist-windows/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        if: github.ref_type == 'tag' || inputs.publish_release == true
+        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.RELEASE_NAME }}
+          generate_release_notes: true
+          make_latest: ${{ env.MAKE_LATEST }}
+          fail_on_unmatched_files: true
+          files: dist-windows/*

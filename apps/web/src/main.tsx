@@ -5,9 +5,11 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
 import "./index.css";
 import "./macos-hig.css";
+import "./windows-fluent.css";
 
 import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 import { startMacosLiquidGlass } from "./lib/macosLiquidGlass";
+import { startWindowsFluent } from "./lib/windowsFluent";
 import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
@@ -18,9 +20,11 @@ import { chunkLoadState } from "./lib/chunkReloadGuard";
 
 const stopTrackingKeyboardLayout = trackKeyboardLayout();
 const stopMacosLiquidGlass = startMacosLiquidGlass();
+const stopWindowsFluent = startWindowsFluent();
 import.meta.hot?.dispose(() => {
   stopTrackingKeyboardLayout();
   stopMacosLiquidGlass();
+  stopWindowsFluent();
 });
 
 const router = startAppServices();

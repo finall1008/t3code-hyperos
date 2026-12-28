@@ -218,4 +218,36 @@ describe("DesktopPreReadyPlatform", () => {
       ),
     );
   });
+
+  it.effect("disables DirectComposition on Windows by default unless opted back in", () => {
+    getSwitchValueMock.mockReturnValue("");
+    hasSwitchMock.mockReturnValue(false);
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          DesktopPreReadyPlatform.layer.pipe(
+            Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
+            Layer.provide(DesktopConfig.layerTest({})),
+          ),
+        );
+        assert.isTrue(
+          appendSwitchMock.mock.calls.some(([name]) => name === "disable-direct-composition"),
+        );
+
+        appendSwitchMock.mockReset();
+        yield* Layer.build(
+          DesktopPreReadyPlatform.layer.pipe(
+            Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
+            Layer.provide(
+              DesktopConfig.layerTest({ T3CODE_WINDOWS_ENABLE_DIRECT_COMPOSITION: "1" }),
+            ),
+          ),
+        );
+        assert.isFalse(
+          appendSwitchMock.mock.calls.some(([name]) => name === "disable-direct-composition"),
+        );
+      }),
+    );
+  });
 });

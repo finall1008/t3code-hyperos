@@ -23,6 +23,12 @@ import {
   DesktopMacosSystemPaletteSchema,
   DesktopMacosThreadDetailsOverlaySchema,
   DesktopMacosTitlebarControlsOverlaySchema,
+  DesktopWindowsFluentAppearanceSchema,
+  DesktopWindowsFluentCapabilitiesSchema,
+  DesktopWindowsFluentControlCenterInputSchema,
+  DesktopWindowsFluentInfoBarSchema,
+  DesktopWindowsFluentPaletteSchema,
+  DesktopWindowsFluentSidebarRectSchema,
   DesktopMediaReadSchema,
   DesktopThemeSchema,
   PickedThemeFileSchema,
@@ -70,6 +76,7 @@ import * as WslImagePaste from "../../window/WslImagePaste.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as MacosLiquidGlass from "../../window/MacosLiquidGlass.ts";
 import * as MacosNativeUi from "../../window/MacosNativeUi.ts";
+import * as WindowsFluent from "../../window/WindowsFluent.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -478,6 +485,22 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
       }
     }
 
+    if (environment.platform === "win32") {
+      const windowsFluent = yield* WindowsFluent.WindowsFluent;
+      if (windowsFluent.capabilities.winuiHost) {
+        const electronTheme = yield* ElectronTheme.ElectronTheme;
+        const isDark = yield* electronTheme.shouldUseDarkColors;
+        const winuiSelected = yield* windowsFluent.showContextMenu(window.value, {
+          items: input.items,
+          ...(input.position !== undefined ? { position: input.position } : {}),
+          isDark,
+        });
+        if (Option.isSome(winuiSelected)) {
+          return winuiSelected.value;
+        }
+      }
+    }
+
     const selectedItemId = yield* electronMenu.showContextMenu({
       window: window.value,
       items: input.items,
@@ -858,6 +881,8 @@ export const confirmDialog = DesktopIpc.makeIpcMethod({
     const lines = input.message.split("\n");
     const primaryMessage = lines[0]?.trim() || input.message;
     const detail = lines.slice(1).join("\n").trim();
+    const cancelLabel = m(msg("Cancel"));
+    const confirmLabel = m(msg("Confirm"));
 
     if (
       environment.platform === "darwin" &&
@@ -873,8 +898,8 @@ export const confirmDialog = DesktopIpc.makeIpcMethod({
             ...(detail.length > 0 ? { detail } : {}),
             destructive,
             initialFocus: defaultToConfirm ? "confirm" : "cancel",
-            confirmLabel: m(msg("Confirm")),
-            cancelLabel: m(msg("Cancel")),
+            confirmLabel,
+            cancelLabel,
           })
           .pipe(
             Effect.map((confirmed) => ({ ok: true as const, confirmed })),
@@ -886,12 +911,33 @@ export const confirmDialog = DesktopIpc.makeIpcMethod({
       }
     }
 
+    if (environment.platform === "win32") {
+      const windowsFluent = yield* WindowsFluent.WindowsFluent;
+      if (windowsFluent.capabilities.winuiHost) {
+        const electronTheme = yield* ElectronTheme.ElectronTheme;
+        const isDark = yield* electronTheme.shouldUseDarkColors;
+        const winuiResult = yield* windowsFluent.showConfirmDialog(owner, {
+          title: environment.displayName,
+          message: primaryMessage,
+          ...(detail.length > 0 ? { detail } : {}),
+          confirmLabel,
+          cancelLabel,
+          destructive,
+          defaultConfirm: defaultToConfirm,
+          isDark,
+        });
+        if (Option.isSome(winuiResult)) {
+          return winuiResult.value;
+        }
+      }
+    }
+
     const result = yield* dialog.showMessageBox(
       {
         type: destructive ? "warning" : "question",
         message: primaryMessage,
         ...(detail.length > 0 ? { detail } : {}),
-        buttons: [m(msg("Cancel")), m(msg("Confirm"))],
+        buttons: [cancelLabel, confirmLabel],
         defaultId: defaultToConfirm ? 1 : 0,
         cancelId: 0,
         noLink: true,
@@ -1131,5 +1177,79 @@ export const macosNativeUiUpdateThreadDetailsOverlay = DesktopIpc.makeIpcMethod(
     const window = yield* electronWindow.main;
     if (Option.isNone(window) || window.value.isDestroyed()) return;
     yield* macosNativeUi.updateThreadDetailsOverlay(window.value, state);
+  }),
+});
+
+export const windowsFluentGetCapabilities = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_GET_CAPABILITIES_CHANNEL,
+  result: DesktopWindowsFluentCapabilitiesSchema,
+  handler: Effect.fn("desktop.ipc.window.windowsFluentGetCapabilities")(function* () {
+    return (yield* WindowsFluent.WindowsFluent).capabilities;
+  }),
+});
+
+export const windowsFluentGetPalette = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_GET_PALETTE_CHANNEL,
+  result: Schema.NullOr(DesktopWindowsFluentPaletteSchema),
+  handler: Effect.fn("desktop.ipc.window.windowsFluentGetPalette")(function* () {
+    return (yield* WindowsFluent.WindowsFluent).getSystemPalette();
+  }),
+});
+
+export const windowsFluentUpdateSidebarRect = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_UPDATE_SIDEBAR_RECT_CHANNEL,
+  payload: DesktopWindowsFluentSidebarRectSchema,
+  result: Schema.Void,
+  handler: Effect.fnUntraced(function* (rect) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const windowsFluent = yield* WindowsFluent.WindowsFluent;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* windowsFluent.updateSidebar(window.value, rect);
+  }),
+});
+
+export const windowsFluentSetBackdropAppearance = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_SET_BACKDROP_APPEARANCE_CHANNEL,
+  payload: DesktopWindowsFluentAppearanceSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.windowsFluentSetBackdropAppearance")(
+    function* (appearance) {
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const windowsFluent = yield* WindowsFluent.WindowsFluent;
+      const window = yield* electronWindow.main;
+      if (Option.isNone(window) || window.value.isDestroyed()) return;
+      yield* windowsFluent.setAppearance(window.value, {
+        isDark: appearance.isDark,
+        ...(appearance.material !== undefined ? { material: appearance.material } : {}),
+        backdropRgb: WindowsFluent.parseBackdropRgb(appearance.backdropColor, appearance.isDark),
+      });
+    },
+  ),
+});
+
+export const windowsFluentShowInfoBar = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_SHOW_INFO_BAR_CHANNEL,
+  payload: DesktopWindowsFluentInfoBarSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.windowsFluentShowInfoBar")(function* (info) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const windowsFluent = yield* WindowsFluent.WindowsFluent;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* windowsFluent.showInfoBar(window.value, info);
+  }),
+});
+
+export const windowsFluentOpenControlCenter = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.WINDOWS_FLUENT_OPEN_CONTROL_CENTER_CHANNEL,
+  payload: Schema.UndefinedOr(DesktopWindowsFluentControlCenterInputSchema),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.windowsFluentOpenControlCenter")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const windowsFluent = yield* WindowsFluent.WindowsFluent;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* windowsFluent.openControlCenter(window.value, input);
   }),
 });

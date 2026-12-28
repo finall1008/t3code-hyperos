@@ -58,6 +58,19 @@ export const MACOS_NATIVE_UI_UPDATE_TITLEBAR_CONTROLS_OVERLAY_CHANNEL =
 export const MACOS_NATIVE_UI_UPDATE_THREAD_DETAILS_OVERLAY_CHANNEL =
   "desktop:macos-native-ui-update-thread-details-overlay";
 export const MACOS_NATIVE_UI_EVENT_CHANNEL = "desktop:macos-native-ui-event";
+
+export const WINDOWS_FLUENT_GET_CAPABILITIES_CHANNEL = "desktop:windows-fluent-get-capabilities";
+export const WINDOWS_FLUENT_GET_PALETTE_CHANNEL = "desktop:windows-fluent-get-palette";
+export const WINDOWS_FLUENT_UPDATE_SIDEBAR_RECT_CHANNEL =
+  "desktop:windows-fluent-update-sidebar-rect";
+export const WINDOWS_FLUENT_SET_BACKDROP_APPEARANCE_CHANNEL =
+  "desktop:windows-fluent-set-backdrop-appearance";
+export const WINDOWS_FLUENT_SHOW_INFO_BAR_CHANNEL = "desktop:windows-fluent-show-info-bar";
+export const WINDOWS_FLUENT_OPEN_CONTROL_CENTER_CHANNEL =
+  "desktop:windows-fluent-open-control-center";
+export const WINDOWS_FLUENT_PALETTE_CHANGE_CHANNEL = "desktop:windows-fluent-palette-change";
+export const WINDOWS_FLUENT_PREFERENCES_CHANGE_CHANNEL =
+  "desktop:windows-fluent-preferences-change";
 export const WINDOW_HIDDEN_STATE_CHANNEL = "desktop:window-hidden-state";
 export const SYNC_HTML_FULLSCREEN_CHANNEL = "desktop:sync-html-fullscreen";
 export const DESKTOP_APP_ACTIVATION_READY_CHANNEL = "desktop:app-activation-ready";

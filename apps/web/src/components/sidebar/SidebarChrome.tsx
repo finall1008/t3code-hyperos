@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  LayersIcon,
   SettingsIcon,
   SlidersHorizontalIcon,
   GiftIcon,
@@ -39,6 +40,7 @@ import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
 import { isMacosLiquidGlassEnabled, triggerMacosHaptic } from "../../lib/macosLiquidGlass";
 import { isMacosNativeUiAvailable, useMacosNativeUiPreferences } from "../../lib/macosNativeUi";
+import { isWindowsFluentEnabled, openWindowsFluentControlCenter } from "../../lib/windowsFluent";
 import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
@@ -77,9 +79,11 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const gt = useGT();
   const macosLiquidGlass = isMacosLiquidGlassEnabled();
-  const backdropVariant = macosLiquidGlass
-    ? null
-    : resolveSidebarStageBackdropVariant(stageLabel, environmentIdentificationMode);
+  const windowsFluent = isWindowsFluentEnabled();
+  const backdropVariant =
+    macosLiquidGlass || windowsFluent
+      ? null
+      : resolveSidebarStageBackdropVariant(stageLabel, environmentIdentificationMode);
 
   return (
     <div
@@ -257,6 +261,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isWrappedUnopened = useWrappedUnopened();
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
+  const windowsFluent = isWindowsFluentEnabled();
   const [hiddenEntries] = useHiddenNavigationEntries();
   const closeMobileSidebar = () => {
     if (isMobile) {
@@ -294,6 +299,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const handleControlCenterClick = () => {
     triggerMacosHaptic("generic");
     void window.desktopBridge?.macosNativeUi?.openControlCenter().catch(() => undefined);
+  };
+
+  const handleWindowsFluentControlCenterClick = () => {
+    closeMobileSidebar();
+    void openWindowsFluentControlCenter();
   };
 
   const handleBackClick = () => {
@@ -375,6 +385,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt`Wrapped 2026`}
             onClick={handleWrappedClick}
           />
+          {windowsFluent ? (
+            <SidebarUtilityItem
+              icon={<LayersIcon />}
+              label={gt`Windows Fluent & WinUI 3`}
+              onClick={handleWindowsFluentControlCenterClick}
+            />
+          ) : null}
         </>
       )}
       <SidebarThreadUndoNotice />

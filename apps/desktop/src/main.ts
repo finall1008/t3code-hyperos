@@ -87,6 +87,7 @@ import * as DesktopTray from "./window/DesktopTray.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
 import * as MacosLiquidGlass from "./window/MacosLiquidGlass.ts";
 import * as MacosNativeUi from "./window/MacosNativeUi.ts";
+import * as WindowsFluent from "./window/WindowsFluent.ts";
 import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
@@ -170,6 +171,7 @@ const layerDesktopFoundation = Layer.mergeAll(
   AppleSpeech.layer,
   MacosLiquidGlass.layer,
   MacosNativeUi.layer,
+  WindowsFluent.layer,
 ).pipe(Layer.provideMerge(layerDesktopEnvironment));
 
 const layerDesktopSsh = layerDesktopSshEnvironment.pipe(

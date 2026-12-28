@@ -57,6 +57,7 @@ import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import * as MacosLiquidGlass from "./MacosLiquidGlass.ts";
 import * as MacosNativeUi from "./MacosNativeUi.ts";
+import * as WindowsFluent from "./WindowsFluent.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
@@ -391,6 +392,7 @@ function layerTest(input: {
         layerElectronWindow,
         MacosLiquidGlass.noopLayer,
         MacosNativeUi.noopLayer,
+        WindowsFluent.noopLayer,
         Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, {
           enabled: input.primaryPasteEnabled ?? true,
         }),

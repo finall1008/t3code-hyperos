@@ -33,6 +33,7 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { attachMacosSidebarGlassTracker, isMacosLiquidGlassEnabled } from "../lib/macosLiquidGlass";
+import { attachWindowsFluentSidebarTracker, isWindowsFluentEnabled } from "../lib/windowsFluent";
 import { readPagePanelRef } from "../state/pagePanel";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
@@ -335,7 +336,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const rawStageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
-  const stageBackdropVariant = isMacosLiquidGlassEnabled() ? null : rawStageBackdropVariant;
+  const stageBackdropVariant =
+    isMacosLiquidGlassEnabled() || isWindowsFluentEnabled() ? null : rawStageBackdropVariant;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
@@ -476,6 +478,13 @@ export function AppSidebarLayout({
   useEffect(() => {
     if (!isMacosLiquidGlassEnabled()) return;
     return attachMacosSidebarGlassTracker({
+      readHidden: () => sidebarGlassHidden,
+    });
+  }, [sidebarGlassHidden]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- synchronizes NavigationView sidebar geometry to native Windows Fluent backdrop host
+  useEffect(() => {
+    if (!isWindowsFluentEnabled()) return;
+    return attachWindowsFluentSidebarTracker({
       readHidden: () => sidebarGlassHidden,
     });
   }, [sidebarGlassHidden]);

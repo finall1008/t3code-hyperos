@@ -9,6 +9,8 @@ import type {
   DesktopPreviewRecordingInputEvent,
   DesktopPreviewTabState,
   DesktopSnapShotEvent,
+  DesktopWindowsFluentPalette,
+  DesktopWindowsFluentPreferences,
 } from "@t3tools/contracts/ipc";
 import { exposeClerkBridge } from "@clerk/electron/preload";
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
@@ -432,6 +434,60 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.on(IpcChannels.MACOS_NATIVE_UI_EVENT_CHANNEL, wrappedListener);
       return () => {
         ipcRenderer.removeListener(IpcChannels.MACOS_NATIVE_UI_EVENT_CHANNEL, wrappedListener);
+      };
+    },
+  },
+  windowsFluent: {
+    getCapabilities: () =>
+      ipcRenderer.sendSync(IpcChannels.WINDOWS_FLUENT_GET_CAPABILITIES_CHANNEL) ?? {
+        available: false,
+        mica: false,
+        micaAlt: false,
+        acrylic: false,
+        roundedCorners: false,
+        winrtPalette: false,
+        winuiHost: false,
+        winuiComponents: [],
+      },
+    getSystemPalette: () => {
+      const result: unknown = ipcRenderer.sendSync(IpcChannels.WINDOWS_FLUENT_GET_PALETTE_CHANNEL);
+      if (typeof result !== "object" || result === null) {
+        return null;
+      }
+      return result as DesktopWindowsFluentPalette;
+    },
+    updateSidebarRect: (rect) =>
+      ipcRenderer.invoke(IpcChannels.WINDOWS_FLUENT_UPDATE_SIDEBAR_RECT_CHANNEL, rect),
+    setBackdropAppearance: (appearance) =>
+      ipcRenderer.invoke(IpcChannels.WINDOWS_FLUENT_SET_BACKDROP_APPEARANCE_CHANNEL, appearance),
+    showInfoBar: (info) =>
+      ipcRenderer.invoke(IpcChannels.WINDOWS_FLUENT_SHOW_INFO_BAR_CHANNEL, info),
+    openControlCenter: (input) =>
+      ipcRenderer.invoke(IpcChannels.WINDOWS_FLUENT_OPEN_CONTROL_CENTER_CHANNEL, input),
+    onSystemPaletteChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, palette: unknown) => {
+        if (typeof palette !== "object" || palette === null) return;
+        listener(palette as DesktopWindowsFluentPalette);
+      };
+      ipcRenderer.on(IpcChannels.WINDOWS_FLUENT_PALETTE_CHANGE_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(
+          IpcChannels.WINDOWS_FLUENT_PALETTE_CHANGE_CHANNEL,
+          wrappedListener,
+        );
+      };
+    },
+    onPreferencesChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, prefs: unknown) => {
+        if (typeof prefs !== "object" || prefs === null) return;
+        listener(prefs as DesktopWindowsFluentPreferences);
+      };
+      ipcRenderer.on(IpcChannels.WINDOWS_FLUENT_PREFERENCES_CHANGE_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(
+          IpcChannels.WINDOWS_FLUENT_PREFERENCES_CHANGE_CHANNEL,
+          wrappedListener,
+        );
       };
     },
   },

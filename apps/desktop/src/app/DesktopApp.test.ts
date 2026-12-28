@@ -61,6 +61,7 @@ import * as DesktopApplicationMenu from "../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as MacosLiquidGlass from "../window/MacosLiquidGlass.ts";
 import * as MacosNativeUi from "../window/MacosNativeUi.ts";
+import * as WindowsFluent from "../window/WindowsFluent.ts";
 import * as DesktopWslBackend from "../wsl/DesktopWslBackend.ts";
 
 import * as BrowserImport from "../preview/BrowserImport/BrowserImport.ts";
@@ -263,6 +264,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(ElectronWindow.ElectronWindow, {}),
           MacosLiquidGlass.noopLayer,
           MacosNativeUi.noopLayer,
+          WindowsFluent.noopLayer,
           Layer.mock(MacPermissions.MacPermissions, {}),
           Layer.mock(AppleSpeech.AppleSpeech, {}),
           Layer.mock(LoopbackTunnel.LoopbackTunnel, {}),

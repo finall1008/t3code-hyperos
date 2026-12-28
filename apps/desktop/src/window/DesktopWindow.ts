@@ -67,6 +67,7 @@ import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import * as MacosLiquidGlass from "./MacosLiquidGlass.ts";
 import * as MacosNativeUi from "./MacosNativeUi.ts";
+import * as WindowsFluent from "./WindowsFluent.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
@@ -113,6 +114,9 @@ function syncMacosWindowButtons(window: Electron.BrowserWindow, floatingSidebar 
 const TITLEBAR_COLOR = "#01000000"; // #00000000 does not work correctly on Linux
 const TITLEBAR_LIGHT_SYMBOL_COLOR = "#1f2937";
 const TITLEBAR_DARK_SYMBOL_COLOR = "#f8fafc";
+const WINDOWS_FLUENT_TITLEBAR_COLOR = "#00000000";
+const WINDOWS_FLUENT_LIGHT_SYMBOL_COLOR = "#1a1a1a";
+const WINDOWS_FLUENT_DARK_SYMBOL_COLOR = "#ffffff";
 const MAIN_WINDOW_BOUNDS_PERSIST_DEBOUNCE_MS = 500;
 // Wide enough for the right panel to sit beside the chat instead of opening as a sheet.
 const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
@@ -141,7 +145,8 @@ type DesktopWindowRuntimeServices =
   | DesktopRendererHistory.DesktopRendererHistory
   | PreviewManager.PreviewManager
   | MacosLiquidGlass.MacosLiquidGlass
-  | MacosNativeUi.MacosNativeUi;
+  | MacosNativeUi.MacosNativeUi
+  | WindowsFluent.WindowsFluent;
 
 export type DesktopWindowError =
   | ElectronWindow.ElectronWindowCreateError
@@ -448,6 +453,7 @@ function getWindowTitleBarOptions(
   shouldUseDarkColors: boolean,
   platform: NodeJS.Platform,
   floatingSidebar = false,
+  useWindowsFluent = false,
 ): WindowTitleBarOptions {
   if (platform === "darwin") {
     return {
@@ -455,6 +461,19 @@ function getWindowTitleBarOptions(
       trafficLightPosition: {
         x: floatingSidebar ? 22 : 16,
         y: WORKSPACE_TOPBAR_HEIGHT / 2 - MACOS_WINDOW_BUTTON_RADIUS,
+      },
+    };
+  }
+
+  if (platform === "win32" && useWindowsFluent) {
+    return {
+      titleBarStyle: "hidden",
+      titleBarOverlay: {
+        color: WINDOWS_FLUENT_TITLEBAR_COLOR,
+        height: WINDOWS_TITLEBAR_HEIGHT,
+        symbolColor: shouldUseDarkColors
+          ? WINDOWS_FLUENT_DARK_SYMBOL_COLOR
+          : WINDOWS_FLUENT_LIGHT_SYMBOL_COLOR,
       },
     };
   }
@@ -475,6 +494,7 @@ const syncWindowAppearance = Effect.fn("desktop.window.syncWindowAppearance")(fu
   shouldUseDarkColors: boolean,
   platform: NodeJS.Platform,
   macosLiquidGlass: MacosLiquidGlass.MacosLiquidGlass["Service"],
+  windowsFluent: WindowsFluent.WindowsFluent["Service"],
 ) {
   if (window.isDestroyed()) {
     return;
@@ -483,6 +503,21 @@ const syncWindowAppearance = Effect.fn("desktop.window.syncWindowAppearance")(fu
   if (platform === "darwin" && macosLiquidGlass.isAttached(window)) {
     window.setBackgroundColor("#00000000");
     yield* macosLiquidGlass.setAppearance(window, { isDark: shouldUseDarkColors });
+    return;
+  }
+
+  if (platform === "win32" && windowsFluent.isAttached(window)) {
+    window.setBackgroundColor("#00000000");
+    const { titleBarOverlay } = getWindowTitleBarOptions(
+      shouldUseDarkColors,
+      platform,
+      false,
+      true,
+    );
+    if (hasTitleBarOverlay && typeof titleBarOverlay === "object") {
+      window.setTitleBarOverlay(titleBarOverlay);
+    }
+    yield* windowsFluent.setAppearance(window, { isDark: shouldUseDarkColors });
     return;
   }
 
@@ -530,6 +565,7 @@ export const make = Effect.gen(function* () {
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const macosLiquidGlass = yield* MacosLiquidGlass.MacosLiquidGlass;
   const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+  const windowsFluent = yield* WindowsFluent.WindowsFluent;
   const useMacosGlass =
     environment.platform === "darwin" && macosLiquidGlass.capabilities.available;
   let floatingSidebar = false;
@@ -586,6 +622,8 @@ export const make = Effect.gen(function* () {
       syncMacosWindowButtons(window, floatingSidebar);
       yield* macosLiquidGlass.reapplyZoom(window);
       yield* macosNativeUi.reapplyZoom(window);
+    } else if (environment.platform === "win32") {
+      yield* windowsFluent.reapplyZoom(window);
     }
     for (const popout of threadPopouts.values()) {
       popout.webContents.setZoomLevel(webContents.getZoomLevel());
@@ -631,6 +669,8 @@ export const make = Effect.gen(function* () {
       yield* logWindowWarning("saved main window bounds could not be restored; using defaults");
     }
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
+    const useWindowsFluent =
+      environment.platform === "win32" && windowsFluent.capabilities.available;
     const window = yield* electronWindow.create({
       ...initialBounds,
       minWidth: DesktopAppSettings.MIN_MAIN_WINDOW_SIZE.width,
@@ -644,12 +684,22 @@ export const make = Effect.gen(function* () {
             vibrancy: "under-window" as const,
             visualEffectState: "followWindow" as const,
           }
-        : {
-            backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
-          }),
+        : useWindowsFluent
+          ? {
+              backgroundColor: "#00000000",
+              backgroundMaterial: "tabbed" as const,
+            }
+          : {
+              backgroundColor: getInitialWindowBackgroundColor(shouldUseDarkColors),
+            }),
       ...iconOption,
       title: environment.displayName,
-      ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform, floatingSidebar),
+      ...getWindowTitleBarOptions(
+        shouldUseDarkColors,
+        environment.platform,
+        floatingSidebar,
+        useWindowsFluent,
+      ),
       webPreferences: {
         preload: environment.preloadPath,
         scrollBounce: true,
@@ -685,6 +735,11 @@ export const make = Effect.gen(function* () {
         });
       }
       yield* macosNativeUi.setAppearance(shouldUseDarkColors);
+    } else if (useWindowsFluent) {
+      yield* windowsFluent.attach(window, {
+        isDark: shouldUseDarkColors,
+        material: "mica-alt",
+      });
     }
     let boundsPersistFiber: Fiber.Fiber<void, never> | undefined;
     let pendingBoundsPersistFiber: Fiber.Fiber<void, never> | undefined;
@@ -1230,17 +1285,17 @@ export const make = Effect.gen(function* () {
         if (direction === "left" && history.canGoBack()) history.goBack();
         else if (direction === "right" && history.canGoForward()) history.goForward();
       });
-      window.on("focus", () => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(WINDOW_FOCUS_STATE_CHANNEL, true);
-        }
-      });
-      window.on("blur", () => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(WINDOW_FOCUS_STATE_CHANNEL, false);
-        }
-      });
     }
+    window.on("focus", () => {
+      if (!window.isDestroyed()) {
+        window.webContents.send(WINDOW_FOCUS_STATE_CHANNEL, true);
+      }
+    });
+    window.on("blur", () => {
+      if (!window.isDestroyed()) {
+        window.webContents.send(WINDOW_FOCUS_STATE_CHANNEL, false);
+      }
+    });
     window.on("enter-full-screen", () => {
       window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
     });
@@ -1745,6 +1800,7 @@ export const make = Effect.gen(function* () {
           shouldUseDarkColors,
           environment.platform,
           macosLiquidGlass,
+          windowsFluent,
         ),
       );
       // Chromium makes a pop-out's window, so ElectronWindow does not know it has an overlay.
@@ -1755,6 +1811,7 @@ export const make = Effect.gen(function* () {
           shouldUseDarkColors,
           environment.platform,
           macosLiquidGlass,
+          windowsFluent,
         );
       }
     }).pipe(Effect.withSpan("desktop.window.syncAppearance")),

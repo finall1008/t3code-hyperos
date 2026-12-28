@@ -104,11 +104,16 @@ const LinuxDesktopEntryConfig = Config.all({
   relaunchedByUpdater: trimmedString("APPIMAGE_SILENT_INSTALL"),
 });
 
+const WindowsPlatformConfig = Config.all({
+  enableDirectComposition: trimmedString("T3CODE_WINDOWS_ENABLE_DIRECT_COMPOSITION"),
+});
+
 /** @public */
 export const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const linuxDesktopEntryConfig = yield* LinuxDesktopEntryConfig;
+  const windowsPlatformConfig = yield* WindowsPlatformConfig;
   return yield* Effect.sync((): DesktopPreReadyElectronOptions["Service"] => {
     Electron.app.on("child-process-gone", keepAliveAfterLastGpuFallback);
     const linuxPasswordStoreCommandLine =
@@ -261,6 +266,15 @@ export const make = Effect.gen(function* () {
     if (platform === "darwin" && !Electron.app.commandLine.hasSwitch("use-mock-keychain")) {
       // Ad-hoc signed builds change CDHash on every release; avoid macOS Keychain prompts on launch and updates.
       Electron.app.commandLine.appendSwitch("use-mock-keychain");
+    }
+
+    if (
+      platform === "win32" &&
+      !Option.contains(windowsPlatformConfig.enableDirectComposition, "1") &&
+      !Electron.app.commandLine.hasSwitch("disable-direct-composition")
+    ) {
+      // Prevent Windows 11 ACM + hardware MPO overlay gamma washout on translucent Mica/Acrylic swapchains.
+      Electron.app.commandLine.appendSwitch("disable-direct-composition");
     }
 
     return { linux, linuxPasswordStoreCommandLine };

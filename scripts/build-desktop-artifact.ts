@@ -1034,6 +1034,10 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/macos-liquid-glass/**/*",
   "!apps/desktop/prod-resources/macos-native-ui",
   "!apps/desktop/prod-resources/macos-native-ui/**/*",
+  "!apps/desktop/prod-resources/windows-winui-fluent",
+  "!apps/desktop/prod-resources/windows-winui-fluent/**/*",
+  "!apps/desktop/prod-resources/windows-winui-host",
+  "!apps/desktop/prod-resources/windows-winui-host/**/*",
   "!apps/desktop/resources/Assets.car",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
@@ -1105,8 +1109,12 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// Loose files slow NSIS installs. Web assets over LARGE_ASSET_BYTES count toward this too.
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 90;
+// Loose files slow NSIS installs. Web assets over LARGE_ASSET_BYTES and self-contained WinUI 3 host assets count toward this too.
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 950;
+export const WINDOWS_FLUENT_EXTRA_RESOURCES = [
+  { from: "apps/desktop/prod-resources/windows-winui-fluent", to: "windows-winui-fluent" },
+  { from: "apps/desktop/prod-resources/windows-winui-host", to: "windows-winui-host" },
+] as const;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -2676,6 +2684,37 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
   );
 });
 
+export const stageWindowsFluent = Effect.fn("stageWindowsFluent")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "win") return;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const hostOutputDir = path.join(input.stageResourcesDir, "windows-winui-host");
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-windows-fluent.mjs"),
+        "--arch",
+        input.arch,
+        "--output",
+        path.join(input.stageResourcesDir, "windows-winui-fluent", "t3_windows_fluent.dll"),
+        "--host-output",
+        hostOutputDir,
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build Windows Fluent native helper and WinUI 3 host", verbose: input.verbose },
+  );
+  // Ensure the host extraResource directory exists even when dotnet SDK is absent on a dev machine.
+  yield* fs.makeDirectory(hostOutputDir, { recursive: true });
+});
+
 const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
   sourcePng: string,
   targetIcns: string,
@@ -3089,6 +3128,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
+      ...(platform === "win" ? WINDOWS_FLUENT_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
   };
@@ -4255,6 +4295,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     verbose: options.verbose,
   });
   yield* stageAppleSpeech({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    verbose: options.verbose,
+  });
+  yield* stageWindowsFluent({
     repoRoot,
     stageResourcesDir,
     platform: options.platform,

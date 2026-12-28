@@ -1,0 +1,1027 @@
+/*
+ * Windows 11 WinUI 3 / Fluent Design 2 native visual system.
+ * Scoped strictly to `html[data-windows-fluent]` so macOS, Linux, Android, and plain web are untouched.
+ */
+
+/* ============================================================================
+ * 1. WinUI 3 Typography, Elevation & Fluent Design 2 Color Tokens
+ * ========================================================================== */
+
+html[data-windows-fluent],
+html.electron-windows[data-windows-fluent] {
+  --desktop-window-right-resize-inset: 0px;
+}
+
+html[data-windows-fluent] {
+  --font-sans:
+    "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui,
+    sans-serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+
+  /* Official WinUI 3 corner radii */
+  --winui-control-radius: 4px;
+  --winui-overlay-radius: 8px;
+  --control-radius: var(--winui-control-radius);
+
+  /* Live Windows accent tokens (overridden dynamically by windowsFluent.ts via WinRT palette) */
+  --winui-accent: #0067c0;
+  --winui-accent-hover: #1975c5;
+  --winui-accent-pressed: #3183ca;
+  --winui-accent-text: #ffffff;
+  --winui-accent-base: #0067c0;
+  --winui-accent-light1: #0078d4;
+  --winui-accent-light2: #60cdff;
+  --winui-accent-light3: #99ebff;
+  --winui-accent-dark1: #005fb8;
+  --winui-accent-dark2: #003e92;
+  --winui-accent-dark3: #001a68;
+  --winui-accent-soft: rgb(0 103 192 / 10%);
+  --winui-accent-soft-strong: rgb(0 103 192 / 16%);
+  --winui-accent-border: rgb(0 103 192 / 32%);
+
+  /* Official WinUI 3 Light Theme Fill & Stroke Brushes */
+  --winui-solid-base: #f3f3f3;
+  --winui-solid-secondary: #eeeeee;
+  --winui-layer-default: rgb(255 255 255 / 64%);
+  --winui-layer-alt: rgb(255 255 255 / 100%);
+  --winui-card-default: rgb(255 255 255 / 72%);
+  --winui-card-secondary: rgb(246 246 246 / 50%);
+  --winui-control-default: rgb(255 255 255 / 70%);
+  --winui-control-secondary: rgb(249 249 249 / 50%);
+  --winui-control-tertiary: rgb(249 249 249 / 30%);
+  --winui-control-input-active: rgb(255 255 255 / 100%);
+  --winui-subtle-secondary: rgb(0 0 0 / 3.73%);
+  --winui-subtle-tertiary: rgb(0 0 0 / 2.41%);
+  --winui-card-stroke: rgb(0 0 0 / 5.78%);
+  --winui-card-inner-highlight: rgb(255 255 255 / 65%);
+  --winui-divider-stroke: rgb(0 0 0 / 5.78%);
+  --winui-surface-stroke-flyout: rgb(0 0 0 / 5.78%);
+  --winui-control-stroke: rgb(0 0 0 / 5.78%);
+  --winui-control-stroke-secondary: rgb(0 0 0 / 16.22%);
+  --winui-control-strong-stroke: rgb(0 0 0 / 44.58%);
+  --winui-control-elevation: inset 0 -1px 0 rgb(0 0 0 / 10%), 0 1px 1px rgb(0 0 0 / 3%);
+  --winui-flyout-bg: rgb(252 252 252 / 86%);
+  --winui-flyout-shadow: 0 8px 16px rgb(0 0 0 / 14%), 0 0 0 1px rgb(0 0 0 / 5.78%);
+  --winui-dialog-shadow:
+    0 32px 64px rgb(0 0 0 / 18.76%), 0 2px 21px rgb(0 0 0 / 14.74%), 0 0 0 1px rgb(0 0 0 / 7%);
+  --winui-smoke: rgb(0 0 0 / 30%);
+  --winui-text-primary: rgb(0 0 0 / 89.56%);
+  --winui-text-secondary: rgb(0 0 0 / 60.63%);
+  --winui-scrollbar-thumb: rgb(0 0 0 / 26%);
+  --winui-scrollbar-thumb-hover: rgb(0 0 0 / 44%);
+
+  /* Motion timings matching WinUI 3 FastInvoke / ControlFastOutSlowIn */
+  --winui-ease-fast: cubic-bezier(0, 0, 0, 1);
+
+  --glass-blur: 30px;
+  --glass-saturation: 1.6;
+  --glass-opacity: 84%;
+  --surface-grain: none;
+}
+
+html[data-windows-fluent].dark {
+  --winui-accent: #60cdff;
+  --winui-accent-hover: #58bce9;
+  --winui-accent-pressed: #51abd5;
+  --winui-accent-text: #000000;
+  --winui-accent-soft: rgb(96 205 255 / 16%);
+  --winui-accent-soft-strong: rgb(96 205 255 / 24%);
+  --winui-accent-border: rgb(96 205 255 / 42%);
+
+  /* Official WinUI 3 Dark Theme Fill & Stroke Brushes */
+  --winui-solid-base: #202020;
+  --winui-solid-secondary: #1c1c1c;
+  --winui-layer-default: rgb(44 44 44 / 52%);
+  --winui-layer-alt: rgb(255 255 255 / 5.38%);
+  --winui-card-default: rgb(255 255 255 / 5.12%);
+  --winui-card-secondary: rgb(255 255 255 / 3.26%);
+  --winui-control-default: rgb(255 255 255 / 6.05%);
+  --winui-control-secondary: rgb(255 255 255 / 8.37%);
+  --winui-control-tertiary: rgb(255 255 255 / 3.26%);
+  --winui-control-input-active: rgb(30 30 30 / 70%);
+  --winui-subtle-secondary: rgb(255 255 255 / 6.05%);
+  --winui-subtle-tertiary: rgb(255 255 255 / 4.19%);
+  --winui-card-stroke: rgb(0 0 0 / 10%);
+  --winui-card-inner-highlight: rgb(255 255 255 / 7.5%);
+  --winui-divider-stroke: rgb(255 255 255 / 8.37%);
+  --winui-surface-stroke-flyout: rgb(0 0 0 / 22%);
+  --winui-control-stroke: rgb(255 255 255 / 6.98%);
+  --winui-control-stroke-secondary: rgb(255 255 255 / 9.3%);
+  --winui-control-strong-stroke: rgb(255 255 255 / 54.42%);
+  --winui-control-elevation:
+    inset 0 1px 0 rgb(255 255 255 / 9.3%), inset 0 0 0 1px rgb(255 255 255 / 6.98%);
+  --winui-flyout-bg: rgb(44 44 44 / 92%);
+  --winui-flyout-shadow:
+    0 8px 24px rgb(0 0 0 / 38%), inset 0 0 0 1px rgb(255 255 255 / 7.5%), 0 0 0 1px rgb(0 0 0 / 26%);
+  --winui-dialog-shadow:
+    0 32px 64px rgb(0 0 0 / 56%), 0 2px 21px rgb(0 0 0 / 37%),
+    inset 0 0 0 1px rgb(255 255 255 / 8%), 0 0 0 1px rgb(0 0 0 / 30%);
+  --winui-smoke: rgb(0 0 0 / 45%);
+  --winui-text-primary: #ffffff;
+  --winui-text-secondary: rgb(255 255 255 / 78.6%);
+  --winui-scrollbar-thumb: rgb(255 255 255 / 28%);
+  --winui-scrollbar-thumb-hover: rgb(255 255 255 / 46%);
+}
+
+/* Route default surface & primary/ring tokens to WinUI 3 Fluent Design 2 when no custom palette overrides. */
+html[data-windows-fluent]:not([data-theme-id]),
+html[data-windows-fluent][data-theme-id=""] {
+  --background: #f9f9f9;
+  --card: #ffffff;
+  --surface-raised: #ffffff;
+  --popover: #fcfcfc;
+  --muted: rgb(0 0 0 / 3.73%);
+  --border: rgb(0 0 0 / 7.5%);
+  --primary: var(--winui-accent);
+  --primary-foreground: var(--winui-accent-text);
+  --ring: var(--winui-accent);
+  --message-action: var(--winui-accent);
+  --message-action-foreground: var(--winui-accent-text);
+  --message-action-hover: var(--winui-accent-hover);
+}
+
+html[data-windows-fluent].dark:not([data-theme-id]),
+html[data-windows-fluent].dark[data-theme-id=""] {
+  --background: #272727;
+  --card: #2d2d2d;
+  --surface-raised: #323232;
+  --popover: #2c2c2c;
+  --muted: rgb(255 255 255 / 6.05%);
+  --border: rgb(255 255 255 / 8.5%);
+}
+
+/* ============================================================================
+ * 2. Transparent Root Canvas for Native DWM Mica Alt / Mica / Desktop Acrylic
+ * ========================================================================== */
+
+html[data-windows-fluent]:not([data-windows-fluent="none"]),
+html[data-windows-fluent]:not([data-windows-fluent="none"]) body,
+html[data-windows-fluent]:not([data-windows-fluent="none"]) #root,
+html[data-windows-fluent]:not([data-windows-fluent="none"]) [data-slot="sidebar-wrapper"],
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-app-sidebar][data-slot="sidebar-container"],
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Solid WinUI 3 base fallback when backdrop material is "none" or Windows transparency is disabled. */
+html[data-windows-fluent="none"] {
+  --winui-layer-default: #fbfbfb;
+  --winui-card-default: #ffffff;
+  --winui-card-secondary: #f6f6f6;
+  --winui-flyout-bg: #fcfcfc;
+}
+
+html[data-windows-fluent="none"].dark {
+  --winui-layer-default: #272727;
+  --winui-card-default: #2c2c2c;
+  --winui-card-secondary: #242424;
+  --winui-flyout-bg: #2c2c2c;
+}
+
+html[data-windows-fluent="none"],
+html[data-windows-fluent="none"] body,
+html[data-windows-fluent="none"] #root,
+html[data-windows-fluent="none"] [data-slot="sidebar-wrapper"],
+html[data-windows-fluent="none"] [data-app-sidebar][data-slot="sidebar-container"],
+html[data-windows-fluent="none"] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  background-color: var(--winui-solid-base) !important;
+  background-image: none !important;
+}
+
+/* Subtle inactive window toning matching native Windows 11 Mica focus transitions. */
+html[data-windows-fluent][data-window-focused="false"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  > *,
+html[data-windows-fluent][data-window-focused="false"] [data-workspace-titlebar-controls],
+html[data-windows-fluent][data-window-focused="false"] [data-sidebar-control] {
+  opacity: 0.85;
+  transition: opacity 150ms ease;
+}
+
+html[data-windows-fluent][data-window-focused="true"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  > *,
+html[data-windows-fluent][data-window-focused="true"] [data-workspace-titlebar-controls],
+html[data-windows-fluent][data-window-focused="true"] [data-sidebar-control] {
+  opacity: 1;
+  transition: opacity 150ms ease;
+}
+
+html[data-windows-fluent="none"][data-window-focused="false"] {
+  --winui-solid-base: #f0f0f0;
+}
+
+html[data-windows-fluent="none"].dark[data-window-focused="false"] {
+  --winui-solid-base: #1c1c1c;
+}
+
+/* ============================================================================
+ * 3. WinUI 3 NavigationView Sidebar & Elevated Content Frame
+ * ========================================================================== */
+
+html[data-windows-fluent] [data-app-sidebar][data-slot="sidebar-container"] {
+  border-right-width: 0 !important;
+}
+
+html[data-windows-fluent] [data-app-sidebar] {
+  --sidebar: transparent;
+  --sidebar-row-hover: var(--winui-subtle-secondary);
+  --contrast-sidebar-row-hover: var(--winui-subtle-secondary);
+  --sidebar-row-active: var(--winui-subtle-secondary);
+  --contrast-sidebar-row-active: var(--winui-subtle-secondary);
+  --sidebar-row-selected: var(--winui-accent-soft);
+  --contrast-sidebar-row-selected: var(--winui-accent-soft);
+  --sidebar-control-surface: var(--winui-control-default);
+  --sidebar-border: var(--winui-divider-stroke);
+  --contrast-sidebar-border: var(--winui-divider-stroke);
+}
+
+html[data-windows-fluent].dark [data-app-sidebar] {
+  --sidebar-muted-foreground: rgb(255 255 255 / 66%);
+  --contrast-sidebar-muted-foreground: rgb(255 255 255 / 66%);
+}
+
+/* Elevated WinUI 3 NavigationView Content Frame beside the Mica pane. */
+html[data-windows-fluent] [data-slot="sidebar-inset"] {
+  background-color: var(--winui-layer-default) !important;
+  background-image: none !important;
+  border-top: 1px solid var(--winui-card-stroke);
+  overflow: clip;
+  transition:
+    border-radius 150ms var(--winui-ease-fast),
+    background-color 150ms ease;
+}
+
+/* Keep direct & chat route containers inside the elevated NavigationView layer transparent so the
+   Mica Alt / Acrylic LayerFillColorDefault surface shows cleanly as one seamless WinUI 3 layer. */
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  > .bg-background,
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  > div
+  > .bg-background,
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  .flex-1.bg-background,
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  .overflow-hidden.bg-background,
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  [data-chat-header].bg-background,
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  [data-slot="chat-view-shell"],
+html[data-windows-fluent]:not([data-windows-fluent="none"])
+  [data-slot="sidebar-inset"]
+  [data-chat-shell] {
+  background-color: transparent !important;
+}
+
+html[data-windows-fluent]
+  [data-slot="sidebar-wrapper"][data-sidebar-state="expanded"]
+  [data-slot="sidebar-inset"] {
+  border-top-left-radius: var(--winui-overlay-radius);
+  border-left: 1px solid var(--winui-card-stroke);
+  box-shadow:
+    inset 1px 1px 0 var(--winui-card-inner-highlight),
+    -1px 0 3px rgb(0 0 0 / 3%);
+}
+
+html[data-windows-fluent].dark
+  [data-slot="sidebar-wrapper"][data-sidebar-state="expanded"]
+  [data-slot="sidebar-inset"] {
+  box-shadow:
+    inset 1px 1px 0 var(--winui-card-inner-highlight),
+    -1px 0 0 rgb(0 0 0 / 18%);
+}
+
+html[data-windows-fluent]
+  [data-slot="sidebar-wrapper"][data-sidebar-state="collapsed"]
+  [data-slot="sidebar-inset"] {
+  border-top-left-radius: 0;
+  border-left-width: 0;
+  box-shadow: none;
+}
+
+/* Signature WinUI 3 NavigationViewItem rows & active 3px left accent indicator pill. */
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar-row] {
+  position: relative;
+  border-radius: var(--winui-control-radius);
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    color 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar-row]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar-row]:active {
+  background-color: var(--winui-subtle-tertiary);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar-row][aria-current="page"] {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar-row][aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--winui-accent);
+  pointer-events: none;
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="sidebar-menu-button"],
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar="menu-button"] {
+  border-radius: var(--winui-control-radius);
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    transform 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="sidebar-menu-button"]:hover,
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar="menu-button"]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="sidebar-menu-button"]:active,
+html[data-windows-fluent] [data-app-sidebar] [data-sidebar="menu-button"]:active {
+  background-color: var(--winui-subtle-tertiary);
+  transform: scale(0.98);
+}
+
+/* WinUI 3 AutoSuggestBox inside the NavigationView pane. */
+html[data-windows-fluent] [data-app-sidebar] [data-slot="input-group"] {
+  border-radius: var(--winui-control-radius);
+  background-color: var(--winui-control-default);
+  border: 1px solid var(--winui-control-stroke);
+  border-bottom-color: var(--winui-control-strong-stroke);
+  box-shadow: none;
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    border-color 83ms var(--winui-ease-fast),
+    box-shadow 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="input-group"]::before {
+  display: none;
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="input-group"]:hover {
+  background-color: var(--winui-control-secondary);
+}
+
+html[data-windows-fluent] [data-app-sidebar] [data-slot="input-group"]:focus-within {
+  background-color: var(--winui-control-input-active);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-accent);
+  box-shadow: inset 0 -1px 0 0 var(--winui-accent);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* Subtle Fluent badge for Dev / Nightly environment pill inside the sidebar. */
+html[data-windows-fluent] [data-app-sidebar] [data-environment-identification="pill"] {
+  border-radius: var(--winui-control-radius);
+  background-color: var(--winui-control-default);
+  border: 1px solid var(--winui-control-stroke);
+  font-size: 10px;
+}
+
+/* Compact density mode controlled via WinUI 3 Control Center or persisted preference. */
+html[data-windows-fluent][data-windows-fluent-density="compact"]
+  [data-app-sidebar]
+  [data-sidebar-row] {
+  padding-top: 3px;
+  padding-bottom: 3px;
+  min-height: 28px;
+}
+
+html[data-windows-fluent][data-windows-fluent-density="compact"]
+  [data-app-sidebar]
+  [data-sidebar-row][aria-current="page"]::before {
+  height: 14px;
+}
+
+html[data-windows-fluent][data-windows-fluent-density="compact"]
+  [data-app-sidebar]
+  [data-sidebar="header"] {
+  padding: 0.375rem;
+  gap: 0.25rem;
+}
+
+html[data-windows-fluent][data-windows-fluent-density="compact"]
+  [data-app-sidebar]
+  [data-sidebar="footer"] {
+  padding: 0.375rem;
+}
+
+/* ============================================================================
+ * 4. WinUI 3 TitleBar & CommandBar Workspace Header
+ * ========================================================================== */
+
+html[data-windows-fluent] [data-chat-header] {
+  background-color: transparent;
+  border-bottom: 1px solid var(--winui-divider-stroke);
+}
+
+/* WinUI 3 SubtleButton micro-feedback for sidebar trigger & header menu buttons. */
+html[data-windows-fluent] [data-sidebar-control] [data-slot="sidebar-trigger"],
+html[data-windows-fluent] [data-chat-header] button[aria-haspopup="menu"] {
+  border-radius: var(--winui-control-radius);
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    transform 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-chat-header] button[aria-haspopup="menu"] {
+  padding: 2px 8px;
+  margin-left: -8px;
+}
+
+html[data-windows-fluent] [data-sidebar-control] [data-slot="sidebar-trigger"]:hover,
+html[data-windows-fluent] [data-chat-header] button[aria-haspopup="menu"]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-sidebar-control] [data-slot="sidebar-trigger"]:active,
+html[data-windows-fluent] [data-chat-header] button[aria-haspopup="menu"]:active {
+  background-color: var(--winui-subtle-tertiary);
+  transform: scale(0.98);
+}
+
+/* WinUI 3 CommandBar / segmented ToggleButton bar for right-side workspace panel controls. */
+html[data-windows-fluent] [data-workspace-titlebar-controls] [data-panel-layout-controls] {
+  height: 30px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 6px;
+  background-color: var(--winui-control-default);
+  border: 1px solid var(--winui-control-stroke);
+  box-shadow: var(--winui-control-elevation);
+}
+
+html[data-windows-fluent] [data-workspace-titlebar-controls] [data-panel-layout-controls] button {
+  border-radius: var(--winui-control-radius);
+  height: 24px;
+  min-width: 26px;
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    color 83ms var(--winui-ease-fast),
+    transform 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls]
+  button:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls]
+  button:active {
+  background-color: var(--winui-subtle-tertiary);
+  transform: scale(0.98);
+}
+
+html[data-windows-fluent]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls]
+  button[aria-pressed="true"],
+html[data-windows-fluent]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls]
+  button[data-pressed] {
+  background-color: var(--winui-accent-soft-strong);
+  color: var(--winui-accent);
+}
+
+/* ============================================================================
+ * 5. Chat Messages, Fluent Expander Cards, Code Blocks & Acrylic Composer
+ * ========================================================================== */
+
+/* WinUI 3 Card for user message bubble with subtle system accent tint & bevel stroke. */
+html[data-windows-fluent] [data-user-message-bubble] {
+  border-radius: var(--winui-overlay-radius);
+  background-color: color-mix(in srgb, var(--winui-accent) 7%, var(--winui-card-default));
+  border: 1px solid color-mix(in srgb, var(--winui-accent) 22%, var(--winui-card-stroke));
+  box-shadow: var(--winui-control-elevation);
+}
+
+html[data-windows-fluent].dark [data-user-message-bubble] {
+  background-color: color-mix(in srgb, var(--winui-accent) 13%, var(--winui-card-default));
+  border-color: color-mix(in srgb, var(--winui-accent) 28%, var(--winui-card-stroke));
+}
+
+/* Fluent Expander / Card geometry for code blocks, alerts, and settings groups. */
+html[data-windows-fluent] .chat-markdown pre,
+html[data-windows-fluent] .chat-markdown .chat-markdown-codeblock,
+html[data-windows-fluent] [data-slot="alert"],
+html[data-windows-fluent] [data-slot="settings-group"] {
+  border-radius: var(--winui-overlay-radius);
+  border-color: var(--winui-card-stroke);
+}
+
+html[data-windows-fluent] [data-slot="settings-group"] {
+  background-color: var(--winui-card-default);
+}
+
+/* WinUI 3 Floating Acrylic Composer Card with signature 2px bottom Accent focus bar. */
+html[data-windows-fluent] [data-slot="composer-shell"]::before,
+html[data-windows-fluent] [data-slot="composer-host"],
+html[data-windows-fluent] [data-slot="composer-host"]::before,
+html[data-windows-fluent] [data-slot="composer-host"]::after {
+  border-radius: var(--winui-overlay-radius);
+}
+
+html[data-windows-fluent] [data-slot="composer-host"] {
+  background-color: var(--winui-card-default);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  backdrop-filter: blur(28px) saturate(1.5);
+  border: 1px solid var(--winui-control-stroke);
+  border-bottom-color: var(--winui-control-strong-stroke);
+  box-shadow:
+    0 4px 16px rgb(0 0 0 / 8%),
+    var(--winui-control-elevation);
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+html[data-windows-fluent].dark [data-slot="composer-host"] {
+  box-shadow:
+    0 8px 24px rgb(0 0 0 / 34%),
+    var(--winui-control-elevation);
+}
+
+html[data-windows-fluent] [data-slot="composer-host"]::after {
+  border-color: transparent;
+}
+
+html[data-windows-fluent] [data-slot="composer-host"]:focus-within {
+  background-color: var(--winui-control-input-active);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-accent);
+  box-shadow:
+    inset 0 -2px 0 var(--winui-accent),
+    0 6px 20px rgb(0 0 0 / 10%);
+}
+
+html[data-windows-fluent].dark [data-slot="composer-host"]:focus-within {
+  box-shadow:
+    inset 0 -2px 0 var(--winui-accent),
+    0 10px 28px rgb(0 0 0 / 42%);
+}
+
+/* ============================================================================
+ * 6. Standard WinUI 3 Controls (Buttons, Inputs, Switches, Checks, Radios, Tabs)
+ * ========================================================================== */
+
+/* Buttons: 4px ControlCornerRadius, Fluent elevation bevel & Accent Fill for primary buttons. */
+html[data-windows-fluent] [data-slot="button"]:not([class*="rounded-full"]) {
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-slot="button"]:not([class*="rounded-full"])::before {
+  border-radius: calc(var(--winui-control-radius) - 1px);
+}
+
+html[data-windows-fluent] [data-slot="button"].bg-primary {
+  background-color: var(--winui-accent);
+  color: var(--winui-accent-text);
+  border-color: rgb(255 255 255 / 8%);
+  border-bottom-color: rgb(0 0 0 / 28%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+
+html[data-windows-fluent] [data-slot="button"].bg-primary:hover {
+  background-color: var(--winui-accent-hover);
+}
+
+html[data-windows-fluent] [data-slot="button"].bg-primary:active {
+  background-color: var(--winui-accent-pressed);
+  box-shadow: none;
+}
+
+html[data-windows-fluent] [data-slot="button"].border-input,
+html[data-windows-fluent] [data-slot="button"].bg-secondary {
+  background-color: var(--winui-control-default);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-control-stroke-secondary);
+  box-shadow: var(--winui-control-elevation);
+}
+
+html[data-windows-fluent] [data-slot="button"].border-input:hover,
+html[data-windows-fluent] [data-slot="button"].bg-secondary:hover {
+  background-color: var(--winui-control-secondary);
+}
+
+html[data-windows-fluent] [data-slot="button"].border-input:active,
+html[data-windows-fluent] [data-slot="button"].bg-secondary:active {
+  background-color: var(--winui-control-tertiary);
+  box-shadow: none;
+}
+
+/* TextBox / Input / Textarea / InputGroup: 4px radius, bottom bevel & 2px Accent bottom bar on focus. */
+html[data-windows-fluent] [data-slot="input-control"]:has([data-slot="input"]),
+html[data-windows-fluent] [data-slot="textarea-control"]:has([data-slot="textarea"]),
+html[data-windows-fluent] [data-slot="input-group"]:not([class*="border-transparent"]) {
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-slot="input-control"].border,
+html[data-windows-fluent] [data-slot="textarea-control"].border,
+html[data-windows-fluent] [data-slot="input-group"].border-input {
+  background-color: var(--winui-control-default);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-control-strong-stroke);
+  box-shadow: none;
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    border-color 83ms var(--winui-ease-fast),
+    box-shadow 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-slot="input-control"].border::before,
+html[data-windows-fluent] [data-slot="textarea-control"].border::before,
+html[data-windows-fluent] [data-slot="input-group"].border-input::before {
+  display: none;
+}
+
+html[data-windows-fluent] [data-slot="input-control"].border:hover,
+html[data-windows-fluent] [data-slot="textarea-control"].border:hover,
+html[data-windows-fluent] [data-slot="input-group"].border-input:hover {
+  background-color: var(--winui-control-secondary);
+}
+
+html[data-windows-fluent] [data-slot="input-control"].border:focus-within,
+html[data-windows-fluent] [data-slot="textarea-control"].border:focus-within,
+html[data-windows-fluent] [data-slot="input-group"].border-input:focus-within {
+  background-color: var(--winui-control-input-active);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-accent);
+  box-shadow: inset 0 -1px 0 0 var(--winui-accent);
+  --tw-ring-shadow: 0 0 #0000;
+}
+
+/* ComboBox / Select triggers */
+html[data-windows-fluent] [data-slot="select-trigger"] {
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-slot="select-trigger"].border-input {
+  background-color: var(--winui-control-default);
+  border-color: var(--winui-control-stroke);
+  border-bottom-color: var(--winui-control-stroke-secondary);
+  box-shadow: var(--winui-control-elevation);
+}
+
+html[data-windows-fluent] [data-slot="select-trigger"].border-input:hover {
+  background-color: var(--winui-control-secondary);
+}
+
+/* WinUI 3 ToggleSwitch: outlined transparent track when off, solid Accent when on. */
+html[data-windows-fluent] [data-slot="switch"] {
+  border-radius: 9999px;
+  border: 1px solid var(--winui-control-strong-stroke);
+  background-color: transparent;
+  transition:
+    background-color 120ms var(--winui-ease-fast),
+    border-color 120ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-slot="switch"][data-unchecked]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-slot="switch"][data-unchecked] [data-slot="switch-thumb"] {
+  background-color: var(--winui-control-strong-stroke);
+  box-shadow: none;
+}
+
+html[data-windows-fluent] [data-slot="switch"][data-checked] {
+  background-color: var(--winui-accent);
+  border-color: transparent;
+}
+
+html[data-windows-fluent] [data-slot="switch"][data-checked]:hover {
+  background-color: var(--winui-accent-hover);
+}
+
+html[data-windows-fluent] [data-slot="switch"][data-checked] [data-slot="switch-thumb"] {
+  background-color: var(--winui-accent-text);
+  box-shadow: none;
+}
+
+/* WinUI 3 CheckBox & RadioButton */
+html[data-windows-fluent] [data-slot="checkbox"] {
+  border-radius: var(--winui-control-radius);
+  border-color: var(--winui-control-strong-stroke);
+  background-color: transparent;
+}
+
+html[data-windows-fluent] [data-slot="checkbox"]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-slot="checkbox"] [data-slot="checkbox-indicator"][data-checked] {
+  border-radius: var(--winui-control-radius);
+  background-color: var(--winui-accent);
+  color: var(--winui-accent-text);
+}
+
+html[data-windows-fluent] [data-slot="radio"],
+html[data-windows-fluent] [data-slot="radio-group-item"] {
+  border-radius: 9999px;
+  border-color: var(--winui-control-strong-stroke);
+  background-color: transparent;
+}
+
+html[data-windows-fluent] [data-slot="radio"] [data-slot="radio-indicator"][data-checked],
+html[data-windows-fluent]
+  [data-slot="radio-group-item"]
+  [data-slot="radio-indicator"][data-checked] {
+  background-color: var(--winui-accent);
+}
+
+html[data-windows-fluent] [data-slot="radio"] [data-slot="radio-indicator"][data-checked]::before,
+html[data-windows-fluent]
+  [data-slot="radio-group-item"]
+  [data-slot="radio-indicator"][data-checked]::before {
+  background-color: var(--winui-accent-text);
+}
+
+/* WinUI 3 SelectorBar / Pivot Tabs with bottom 3px Accent indicator pill. */
+html[data-windows-fluent] [data-slot="tabs-trigger"],
+html[data-windows-fluent] [role="tab"] {
+  position: relative;
+  border-radius: var(--winui-control-radius);
+  transition:
+    background-color 83ms var(--winui-ease-fast),
+    color 83ms var(--winui-ease-fast);
+}
+
+html[data-windows-fluent] [data-slot="tabs-trigger"]:hover,
+html[data-windows-fluent] [role="tab"]:hover {
+  background-color: var(--winui-subtle-secondary);
+}
+
+html[data-windows-fluent] [data-slot="tabs-trigger"][data-active]::after,
+html[data-windows-fluent] [data-slot="tabs-trigger"][aria-selected="true"]::after,
+html[data-windows-fluent] [role="tab"][data-active]::after,
+html[data-windows-fluent] [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 60%;
+  max-width: 24px;
+  height: 3px;
+  border-radius: 9999px;
+  background-color: var(--winui-accent);
+  pointer-events: none;
+}
+
+/* Segmented ToggleGroup */
+html[data-windows-fluent] [data-slot="toggle-group"][data-variant="segmented"] {
+  border-radius: 6px;
+  background-color: var(--winui-subtle-secondary);
+  border: 1px solid var(--winui-control-stroke);
+}
+
+html[data-windows-fluent]
+  [data-slot="toggle-group"][data-variant="segmented"]
+  [data-slot="toggle"] {
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent]
+  [data-slot="toggle-group"][data-variant="segmented"]
+  [data-slot="toggle"][data-pressed] {
+  background-color: var(--winui-control-default);
+  box-shadow: var(--winui-control-elevation);
+}
+
+/* ============================================================================
+ * 7. Acrylic Flyouts, Popovers, Menus, Tooltips, Modals & Command Palette
+ * ========================================================================== */
+
+html[data-windows-fluent] [data-slot="popover-popup"].dropdown-glass,
+html[data-windows-fluent] [data-slot="menu-popup"],
+html[data-windows-fluent] [data-slot="select-popup"] > .dropdown-glass {
+  border-radius: var(--winui-overlay-radius);
+  background-color: var(--winui-flyout-bg);
+  -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  backdrop-filter: blur(30px) saturate(1.6);
+  border: 1px solid var(--winui-surface-stroke-flyout);
+  box-shadow: var(--winui-flyout-shadow);
+}
+
+/* WinUI 3 Floating Acrylic Card for Thread Details (OverlayCornerRadius 8px + Acrylic elevation). */
+html[data-windows-fluent] [data-thread-details-card] {
+  contain: layout style;
+  border-radius: var(--winui-overlay-radius) !important;
+  background-color: rgb(252 252 252 / 76%) !important;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 44%) 0%, rgb(249 249 249 / 18%) 100%);
+  -webkit-backdrop-filter: blur(36px) saturate(1.75) !important;
+  backdrop-filter: blur(36px) saturate(1.75) !important;
+  border: 1px solid rgb(0 0 0 / 7.5%) !important;
+  box-shadow:
+    0 8px 20px -2px rgb(0 0 0 / 11%),
+    0 2px 6px rgb(0 0 0 / 6%),
+    inset 0 1px 0 rgb(255 255 255 / 85%) !important;
+}
+
+html[data-windows-fluent].dark [data-thread-details-card] {
+  background-color: rgb(44 44 44 / 74%) !important;
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 4.5%) 0%, rgb(255 255 255 / 1%) 100%);
+  border-color: rgb(255 255 255 / 9%) !important;
+  box-shadow:
+    0 12px 28px -4px rgb(0 0 0 / 46%),
+    0 2px 8px rgb(0 0 0 / 28%),
+    inset 0 1px 0 rgb(255 255 255 / 10%),
+    0 0 0 1px rgb(0 0 0 / 28%) !important;
+}
+
+html[data-windows-fluent="none"] [data-thread-details-card],
+html[data-windows-fluent][data-windows-fluent-high-contrast="true"] [data-thread-details-card] {
+  background-color: var(--winui-flyout-bg) !important;
+  background-image: none;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html[data-windows-fluent] [data-thread-details-card] button,
+html[data-windows-fluent] [data-thread-details-card] [role="button"] {
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-thread-details-card] [data-thread-details-unit] {
+  border-color: var(--winui-divider-stroke);
+}
+
+html[data-windows-fluent] [data-slot="tooltip-popup"] {
+  border-radius: var(--winui-control-radius);
+  background-color: var(--winui-flyout-bg);
+  -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--winui-surface-stroke-flyout);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 14%);
+}
+
+html[data-windows-fluent].dark [data-slot="tooltip-popup"] {
+  box-shadow:
+    0 6px 16px rgb(0 0 0 / 40%),
+    inset 0 0 0 1px rgb(255 255 255 / 7%);
+}
+
+/* MenuFlyout & ComboBox items: 4px radius, subtle WinUI hover fill & left Accent bar. */
+html[data-windows-fluent] [data-slot="menu-popup"] [data-slot="menu-item"],
+html[data-windows-fluent] [data-slot="menu-popup"] [data-slot="menu-checkbox-item"],
+html[data-windows-fluent] [data-slot="menu-popup"] [data-slot="menu-radio-item"],
+html[data-windows-fluent] [data-slot="menu-popup"] [data-slot="menu-sub-trigger"],
+html[data-windows-fluent] [data-slot="select-item"] {
+  position: relative;
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-slot="menu-popup"] [data-highlighted],
+html[data-windows-fluent] [data-slot="select-item"][data-highlighted] {
+  border-radius: var(--winui-control-radius);
+  background-color: var(--winui-subtle-secondary);
+  color: var(--winui-text-primary);
+}
+
+html[data-windows-fluent] [data-slot="menu-popup"] [data-highlighted]::before,
+html[data-windows-fluent]
+  [data-slot="menu-popup"]
+  [data-slot="menu-radio-item"][data-checked]::before,
+html[data-windows-fluent] [data-slot="select-item"][data-selected]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: var(--winui-accent);
+  pointer-events: none;
+}
+
+/* WinUI 3 SmokeFillColorDefault backdrop & OverlayCornerRadius modals / command palette. */
+html[data-windows-fluent] [data-slot="dialog-backdrop"],
+html[data-windows-fluent] [data-slot="command-dialog-backdrop"],
+html[data-windows-fluent] [data-slot="sheet-backdrop"] {
+  background-color: var(--winui-smoke);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+
+html[data-windows-fluent] [data-app-modal],
+html[data-windows-fluent] [data-slot="dialog-popup"],
+html[data-windows-fluent] [data-slot="command-dialog-popup"],
+html[data-windows-fluent] [data-slot="command-overlay-popup"] {
+  border-radius: var(--winui-overlay-radius);
+  border-color: var(--winui-surface-stroke-flyout);
+  box-shadow: var(--winui-dialog-shadow);
+}
+
+/* Signature WinUI 3 3px Accent indicator pill on active Settings modal navigation items. */
+html[data-windows-fluent] [data-app-modal] [data-slot="sidebar-menu-button"],
+html[data-windows-fluent] [data-app-modal] [data-sidebar="menu-button"] {
+  position: relative;
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent]
+  [data-app-modal]
+  [data-slot="sidebar-menu-button"][data-active="true"]::before,
+html[data-windows-fluent]
+  [data-app-modal]
+  [data-sidebar="menu-button"][data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--winui-accent);
+  pointer-events: none;
+}
+
+html[data-windows-fluent] [data-slot="dialog-footer"],
+html[data-windows-fluent] [data-slot="command-footer"] {
+  border-bottom-left-radius: calc(var(--winui-overlay-radius) - 1px);
+  border-bottom-right-radius: calc(var(--winui-overlay-radius) - 1px);
+}
+
+html[data-windows-fluent] [data-slot="command-item"] {
+  position: relative;
+  border-radius: var(--winui-control-radius);
+}
+
+html[data-windows-fluent] [data-slot="command-item"][data-highlighted]::before,
+html[data-windows-fluent] [data-slot="command-item"][data-active]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 9999px;
+  background-color: var(--winui-accent);
+  pointer-events: none;
+}
+
+/* ============================================================================
+ * 8. High Contrast Accessibility & Windows 11 Thin Overlay Scrollbars
+ * ========================================================================== */
+
+html[data-windows-fluent][data-windows-fluent-high-contrast="true"] [data-slot="sidebar-inset"],
+html[data-windows-fluent][data-windows-fluent-high-contrast="true"] [data-slot="composer-host"],
+html[data-windows-fluent][data-windows-fluent-high-contrast="true"] [data-slot="menu-popup"],
+html[data-windows-fluent][data-windows-fluent-high-contrast="true"]
+  [data-slot="popover-popup"].dropdown-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-width: 1px;
+}
+
+html[data-windows-fluent] :where(:not(iframe))::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html[data-windows-fluent] :where(:not(iframe))::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+html[data-windows-fluent] :where(:not(iframe))::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background-color: var(--winui-scrollbar-thumb);
+}
+
+html[data-windows-fluent] :where(:not(iframe))::-webkit-scrollbar-thumb:hover {
+  background-color: var(--winui-scrollbar-thumb-hover);
+}
