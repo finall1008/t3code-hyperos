@@ -1,11 +1,23 @@
 name: Android Release
 
-# A `v*` tag builds a signed APK and publishes it as a GitHub release.
-# A manual run builds the same APK and only keeps it as a workflow artifact.
+# Tag triggers:
+# - `android-v*`: Android-only signed APK release (keeps GitHub Latest untouched so macOS auto-update stays intact).
+# - `v*`: combined release shared with other platforms.
+# Manual runs (`workflow_dispatch`) keep artifacts only unless `publish_release` is true.
 on:
   push:
-    tags: ["v*"]
+    tags: ["android-v*", "v*"]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a GitHub Release instead of only uploading workflow artifacts
+        type: boolean
+        required: false
+        default: false
+      release_tag:
+        description: Release tag when publish_release=true (e.g. android-v2.6.3-hyperos.4)
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -33,16 +45,45 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Resolve version
+        env:
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
+          set -euo pipefail
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            version="${GITHUB_REF_NAME#v}"
+            release_tag="$GITHUB_REF_NAME"
+          elif [ "$INPUT_PUBLISH_RELEASE" = true ]; then
+            if [ -z "$INPUT_RELEASE_TAG" ]; then
+              echo "::error::release_tag is required when publish_release is true"
+              exit 1
+            fi
+            release_tag="$INPUT_RELEASE_TAG"
+          else
+            release_tag=""
+          fi
+
+          if [ -n "$release_tag" ]; then
+            stripped="${release_tag#android-}"
+            version="${stripped#v}"
+            echo "T3CODE_MOBILE_VERSION=$version" >> "$GITHUB_ENV"
+            if [[ "$release_tag" == v* ]]; then
+              release_name="HyperCode $version"
+              make_latest="true"
+            else
+              release_name="HyperCode Android $version"
+              make_latest="false"
+            fi
           else
             version="$(git rev-parse --short HEAD)"
+            release_name="HyperCode Android $version"
+            make_latest="false"
           fi
+
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "T3CODE_MOBILE_VERSION=$version" >> "$GITHUB_ENV"
-          fi
+          echo "RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=$release_name" >> "$GITHUB_ENV"
+          echo "MAKE_LATEST=$make_latest" >> "$GITHUB_ENV"
+          echo "Resolved VERSION=$version RELEASE_TAG=${release_tag:-<none>} MAKE_LATEST=$make_latest"
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -138,12 +179,13 @@ jobs:
           retention-days: 14
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.publish_release == true
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: HyperCode ${{ env.VERSION }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.RELEASE_NAME }}
           generate_release_notes: true
-          make_latest: true
+          make_latest: ${{ env.MAKE_LATEST }}
           fail_on_unmatched_files: true
           files: dist/*

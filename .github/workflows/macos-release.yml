@@ -1,15 +1,25 @@
 name: macOS Release
 
-# A `v*` tag builds a signed macOS arm64 release on ubuntu-24.04-arm via
-# owngoal-dev/xcodebuild-linux-action-arm64 and publishes it to the GitHub release.
-# A manual run builds the same artifacts and keeps them as workflow artifacts.
+# Tag triggers:
+# - `macos-v*`: macOS-only signed arm64 release (updates GitHub Latest for in-app auto-update).
+# - `v*`: combined release shared with other platforms.
+# Manual runs (`workflow_dispatch`) keep artifacts only unless `publish_release` is true.
 on:
   push:
-    tags: ["v*"]
+    tags: ["macos-v*", "v*"]
   workflow_dispatch:
     inputs:
       build_version:
-        description: Optional desktop build version override (defaults to apps/desktop/package.json or vX.Y.Z tag)
+        description: Optional desktop build version override (defaults to semver tag or apps/desktop/package.json)
+        required: false
+        default: ""
+      publish_release:
+        description: Publish a GitHub Release instead of only uploading workflow artifacts
+        type: boolean
+        required: false
+        default: false
+      release_tag:
+        description: Optional release tag when publish_release=true (defaults to macos-v<APP_VERSION>)
         required: false
         default: ""
 
@@ -40,23 +50,49 @@ jobs:
       - name: Resolve version
         env:
           INPUT_BUILD_VERSION: ${{ inputs.build_version }}
+          INPUT_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release_tag="$GITHUB_REF_NAME"
+          elif [ "$INPUT_PUBLISH_RELEASE" = true ]; then
+            release_tag="$INPUT_RELEASE_TAG"
+          else
+            release_tag=""
+          fi
+
+          stripped_tag="${release_tag#macos-}"
           if [ -n "$INPUT_BUILD_VERSION" ]; then
             app_version="$INPUT_BUILD_VERSION"
-          elif [ "$GITHUB_REF_TYPE" = tag ] && [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            app_version="${GITHUB_REF_NAME#v}"
+          elif [ -n "$stripped_tag" ] && [[ "$stripped_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            app_version="${stripped_tag#v}"
           else
             app_version="$(jq -r '.version' apps/desktop/package.json)"
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            release_version="${GITHUB_REF_NAME#v}"
+
+          if [ "$INPUT_PUBLISH_RELEASE" = true ] && [ -z "$release_tag" ]; then
+            release_tag="macos-v$app_version"
+            stripped_tag="v$app_version"
+          fi
+
+          if [ -n "$release_tag" ]; then
+            release_version="${stripped_tag#v}"
+            if [[ "$release_tag" == v* ]]; then
+              release_name="HyperCode $release_version"
+            else
+              release_name="HyperCode macOS $release_version"
+            fi
           else
             release_version="$app_version"
+            release_name="HyperCode macOS $app_version"
           fi
+
           echo "APP_VERSION=$app_version" >> "$GITHUB_ENV"
           echo "RELEASE_VERSION=$release_version" >> "$GITHUB_ENV"
-          echo "Resolved APP_VERSION=$app_version RELEASE_VERSION=$release_version"
+          echo "RELEASE_TAG=$release_tag" >> "$GITHUB_ENV"
+          echo "RELEASE_NAME=$release_name" >> "$GITHUB_ENV"
+          echo "Resolved APP_VERSION=$app_version RELEASE_TAG=${release_tag:-<none>} RELEASE_NAME=$release_name"
 
       - name: Build macOS Swift/ObjC helpers and Liquid Glass icon via iDroid
         id: idroid
@@ -208,11 +244,12 @@ jobs:
           retention-days: 14
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || inputs.publish_release == true
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: HyperCode ${{ env.RELEASE_VERSION }}
+          tag_name: ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ env.RELEASE_NAME }}
           generate_release_notes: true
           make_latest: true
           fail_on_unmatched_files: true
