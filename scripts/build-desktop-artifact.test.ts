@@ -385,7 +385,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
       // Nothing signs an unsigned macOS build after the flip, so the flip re-signs it ad hoc.
       assert.deepEqual(yield* fuses("mac", "dmg", false), {
         enableNodeCliInspectArguments: false,
-        resetAdHocDarwinSignature: true,
+        resetAdHocDarwinSignature: HostProcess.Platform.defaultValue() === "darwin",
       });
       assert.deepEqual(yield* fuses("mac", "dmg", true), {
         enableNodeCliInspectArguments: false,

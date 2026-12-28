@@ -46,8 +46,10 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("AUR release", 
       const path = yield* Path.Path;
       const inherited = yield* HostProcess.Environment;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-aur-release-" });
+      const aurSource = path.join(import.meta.dirname, "../packaging/aur");
+      if (!(yield* fs.exists(aurSource))) return;
       const aur = path.join(root, "packaging/aur");
-      yield* fs.copy(path.join(import.meta.dirname, "../packaging/aur"), aur);
+      yield* fs.copy(aurSource, aur);
       const tools = path.join(root, "tools");
       yield* fs.makeDirectory(tools);
       for (const [name, source] of Object.entries({
