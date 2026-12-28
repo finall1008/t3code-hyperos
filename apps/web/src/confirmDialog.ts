@@ -1,6 +1,8 @@
 import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
 import type { ReactNode } from "react";
 
+import { shouldUseMacosNativeConfirmSheet } from "./lib/macosNativeUi";
+import { isMacPlatform } from "./lib/utils";
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
 type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
@@ -104,6 +106,20 @@ export function requestConfirmDialog(
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;
+  if (
+    view === globalThis.window &&
+    options?.details === undefined &&
+    typeof navigator !== "undefined" &&
+    isMacPlatform(navigator.platform) &&
+    shouldUseMacosNativeConfirmSheet() &&
+    window.desktopBridge?.confirmDialog
+  ) {
+    const { details: _details, ...nativeOptions } = options ?? {};
+    return window.desktopBridge.confirmDialog(
+      message,
+      Object.keys(nativeOptions).length > 0 ? nativeOptions : undefined,
+    );
+  }
   return confirmDialogsFor(view).request(message, options);
 }
 

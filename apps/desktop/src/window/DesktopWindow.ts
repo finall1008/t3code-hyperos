@@ -32,6 +32,8 @@ import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  MACOS_GLASS_SYSTEM_PALETTE_CHANGED_CHANNEL,
+  MACOS_NATIVE_UI_EVENT_CHANNEL,
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
@@ -64,6 +66,7 @@ import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeade
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
 import * as MacosLiquidGlass from "./MacosLiquidGlass.ts";
+import * as MacosNativeUi from "./MacosNativeUi.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
@@ -137,7 +140,8 @@ type DesktopWindowRuntimeServices =
   | ElectronWindow.ElectronWindow
   | DesktopRendererHistory.DesktopRendererHistory
   | PreviewManager.PreviewManager
-  | MacosLiquidGlass.MacosLiquidGlass;
+  | MacosLiquidGlass.MacosLiquidGlass
+  | MacosNativeUi.MacosNativeUi;
 
 export type DesktopWindowError =
   | ElectronWindow.ElectronWindowCreateError
@@ -525,8 +529,10 @@ export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const rendererHistory = yield* DesktopRendererHistory.DesktopRendererHistory;
   const macosLiquidGlass = yield* MacosLiquidGlass.MacosLiquidGlass;
-  const useMacosFloatingGlass =
+  const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+  const useMacosGlass =
     environment.platform === "darwin" && macosLiquidGlass.capabilities.available;
+  let floatingSidebar = false;
   const backendReadyRef = yield* Ref.make(false);
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
@@ -577,8 +583,9 @@ export const make = Effect.gen(function* () {
       direction === "reset" ? 0 : webContents.getZoomLevel() + (direction === "in" ? 0.5 : -0.5),
     );
     if (environment.platform === "darwin") {
-      syncMacosWindowButtons(window, useMacosFloatingGlass);
+      syncMacosWindowButtons(window, floatingSidebar);
       yield* macosLiquidGlass.reapplyZoom(window);
+      yield* macosNativeUi.reapplyZoom(window);
     }
     for (const popout of threadPopouts.values()) {
       popout.webContents.setZoomLevel(webContents.getZoomLevel());
@@ -599,6 +606,8 @@ export const make = Effect.gen(function* () {
     const iconOption = getIconOption(iconPaths, environment.platform);
     shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
+    const nativeUiPreferences = yield* macosNativeUi.getPreferences;
+    floatingSidebar = useMacosGlass && nativeUiPreferences.sidebarStyle === "floating";
     const persistedBounds = persistedSettings.mainWindowBounds;
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
@@ -629,7 +638,7 @@ export const make = Effect.gen(function* () {
       show: false,
       autoHideMenuBar: true,
       ...(environment.platform === "darwin" ? { disableAutoHideCursor: true } : {}),
-      ...(useMacosFloatingGlass
+      ...(useMacosGlass
         ? {
             backgroundColor: "#00000000",
             vibrancy: "under-window" as const,
@@ -640,7 +649,7 @@ export const make = Effect.gen(function* () {
           }),
       ...iconOption,
       title: environment.displayName,
-      ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform, useMacosFloatingGlass),
+      ...getWindowTitleBarOptions(shouldUseDarkColors, environment.platform, floatingSidebar),
       webPreferences: {
         preload: environment.preloadPath,
         scrollBounce: true,
@@ -665,9 +674,17 @@ export const make = Effect.gen(function* () {
     yield* rendererHistory.register(window.webContents, { surface: "main" });
     if (environment.platform === "darwin") {
       window.setAutoHideCursor(false);
-      if (useMacosFloatingGlass) {
+      if (useMacosGlass) {
         yield* macosLiquidGlass.attach(window, { isDark: shouldUseDarkColors });
+        yield* macosLiquidGlass.setConfig(window, {
+          material: nativeUiPreferences.glassMaterial,
+          sidebarStyle: nativeUiPreferences.sidebarStyle,
+          tintStrength: nativeUiPreferences.tintStrength,
+          cornerRadius: nativeUiPreferences.cornerRadius,
+          interactive: nativeUiPreferences.interactiveGlass,
+        });
       }
+      yield* macosNativeUi.setAppearance(shouldUseDarkColors);
     }
     let boundsPersistFiber: Fiber.Fiber<void, never> | undefined;
     let pendingBoundsPersistFiber: Fiber.Fiber<void, never> | undefined;
@@ -1228,7 +1245,7 @@ export const make = Effect.gen(function* () {
       window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
     });
     window.on("leave-full-screen", () => {
-      if (environment.platform === "darwin") syncMacosWindowButtons(window, useMacosFloatingGlass);
+      if (environment.platform === "darwin") syncMacosWindowButtons(window, floatingSidebar);
       window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
     });
 
@@ -1287,7 +1304,7 @@ export const make = Effect.gen(function* () {
       }
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
-      if (environment.platform === "darwin") syncMacosWindowButtons(window, useMacosFloatingGlass);
+      if (environment.platform === "darwin") syncMacosWindowButtons(window, floatingSidebar);
     });
     window.webContents.on(
       "did-fail-load",
@@ -1578,6 +1595,55 @@ export const make = Effect.gen(function* () {
     runFork(dispatchRendererEvent(SYSTEM_RESUME_CHANNEL, undefined, { reveal: false }));
   });
 
+  if (environment.platform === "darwin") {
+    const unsubscribePalette = macosLiquidGlass.subscribeSystemPalette((palette) => {
+      runFork(electronWindow.sendAll(MACOS_GLASS_SYSTEM_PALETTE_CHANGED_CHANNEL, palette));
+    });
+    const unsubscribeNativeUi = macosNativeUi.subscribeEvents((event) => {
+      runFork(
+        Effect.gen(function* () {
+          if (event.type === "preferences-changed") {
+            const prefs = event.preferences;
+            floatingSidebar = useMacosGlass && prefs.sidebarStyle === "floating";
+            const main = yield* electronWindow.main;
+            if (Option.isSome(main) && !main.value.isDestroyed()) {
+              if (useMacosGlass) {
+                yield* macosLiquidGlass.setConfig(main.value, {
+                  material: prefs.glassMaterial,
+                  sidebarStyle: prefs.sidebarStyle,
+                  tintStrength: prefs.tintStrength,
+                  cornerRadius: prefs.cornerRadius,
+                  interactive: prefs.interactiveGlass,
+                });
+              }
+              syncMacosWindowButtons(main.value, floatingSidebar);
+            }
+            yield* electronWindow.sendAll(MACOS_NATIVE_UI_EVENT_CHANNEL, event);
+            return;
+          }
+          if (
+            event.type === "reveal-window" ||
+            event.type === "open-thread" ||
+            event.type === "open-settings" ||
+            event.type === "new-thread"
+          ) {
+            yield* dispatchRendererEvent(MACOS_NATIVE_UI_EVENT_CHANNEL, event, {
+              reveal: true,
+            }).pipe(Effect.ignoreCause);
+            return;
+          }
+          yield* electronWindow.sendAll(MACOS_NATIVE_UI_EVENT_CHANNEL, event);
+        }),
+      );
+    });
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        unsubscribePalette();
+        unsubscribeNativeUi();
+      }),
+    );
+  }
+
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
@@ -1669,6 +1735,9 @@ export const make = Effect.gen(function* () {
     }),
     syncAppearance: Effect.gen(function* () {
       shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
+      if (environment.platform === "darwin") {
+        yield* macosNativeUi.setAppearance(shouldUseDarkColors);
+      }
       yield* electronWindow.syncAllAppearance((window, { titleBarOverlay }) =>
         syncWindowAppearance(
           window,

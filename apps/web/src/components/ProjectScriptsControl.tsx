@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import type { T3ProjectFileScript } from "@t3tools/contracts/t3ProjectFile";
 import { useAtomValue } from "@effect/atom-react";
@@ -46,6 +47,8 @@ import {
 import { stackedThreadToast, toastManager } from "./ui/toast";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { cn } from "~/lib/utils";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
   THREAD_DETAILS_PANEL_ICON_CLASS,
@@ -133,6 +136,7 @@ export default function ProjectScriptsControl({
     setActionsMenuOpen({ scripts: false, imports: false });
     setEditorRequest(editorRequestForScript(script, keybindings));
   };
+  const useNativeScriptsMenu = useShouldUseMacosNativeDropdownMenu();
 
   const submitScript: ProjectScriptSubmit = (scriptId, input, onActionCreated, retryingCreation) =>
     scriptId === null
@@ -211,6 +215,7 @@ export default function ProjectScriptsControl({
           keybindings,
           commandForProjectScript(script.id),
         );
+
         return (
           <MenuItem
             key={script.id}
@@ -268,6 +273,81 @@ export default function ProjectScriptsControl({
     </>
   );
 
+  const openNativeScriptsMenu = async (anchor: HTMLElement | null, source?: ContextMenuSource) => {
+    onActionsMenuOpen?.();
+    const items: ContextMenuItem<string>[] = scripts.map((script) => {
+      const label = projectScriptMenuLabel(script, messages);
+      const shortcutLabel = shortcutLabelForCommand(
+        keybindings,
+        commandForProjectScript(script.id),
+      );
+      return {
+        id: `run:${script.id}`,
+        label,
+        ...(shortcutLabel ? { detail: shortcutLabel } : {}),
+        disabled: !onRunScript,
+        icon: "play",
+      };
+    });
+
+    if (importableScripts.length > 0) {
+      importableScripts.forEach((fileScript, index) => {
+        items.push({
+          id: `import:${index}`,
+          label: fileScript.name,
+          detail: gt({ context: "verb, import an action from t3.json" })`Import`,
+          icon: "download",
+          ...(index === 0 && scripts.length > 0 ? { separatorBefore: true } : {}),
+        });
+      });
+    }
+
+    if (scripts.length > 0) {
+      items.push({
+        id: "edit-scripts-submenu",
+        label: gt`Edit`,
+        icon: "settings",
+        separatorBefore: true,
+        children: scripts.map((script) => ({
+          id: `edit:${script.id}`,
+          label: script.name,
+          icon: "pencil",
+        })),
+      });
+    }
+
+    items.push({
+      id: "add-script",
+      label: isPanel ? gt`Add project script` : gt`Add action`,
+      icon: "plus",
+      ...(items.length > 0 && scripts.length === 0 ? { separatorBefore: true } : {}),
+    });
+
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected) return;
+    if (selected === "add-script") {
+      openAddDialog();
+      return;
+    }
+    if (selected.startsWith("run:")) {
+      const scriptId = selected.slice("run:".length);
+      const script = scripts.find((candidate) => candidate.id === scriptId);
+      if (script) onRunScript?.(script);
+      return;
+    }
+    if (selected.startsWith("edit:")) {
+      const scriptId = selected.slice("edit:".length);
+      const script = scripts.find((candidate) => candidate.id === scriptId);
+      if (script) openEditDialog(script);
+      return;
+    }
+    if (selected.startsWith("import:")) {
+      const idx = Number.parseInt(selected.slice("import:".length), 10);
+      const fileScript = importableScripts[idx];
+      if (fileScript) void importFileScript(fileScript);
+    }
+  };
+
   return (
     <>
       {primaryScript ? (
@@ -319,22 +399,24 @@ export default function ProjectScriptsControl({
           ) : (
             <GroupSeparator className="hidden @3xl/header-actions:block" />
           )}
-          <Menu
-            open={actionsMenuOpen.scripts}
-            onOpenChange={(open) => openActionsMenu({ scripts: open, imports: false })}
-          >
+          {useNativeScriptsMenu ? (
             <SharedTooltipTrigger
               render={
-                <MenuTrigger
-                  render={
-                    <ThreadDetailsControl
-                      size={isPanel ? "sm" : "icon-xs"}
-                      variant={isPanel ? "ghost" : "outline"}
-                      part="secondary"
-                      panel={isPanel}
-                      aria-label={gt`Script actions`}
-                      data-toolbar-control=""
-                    />
+                <ThreadDetailsControl
+                  size={isPanel ? "sm" : "icon-xs"}
+                  variant={isPanel ? "ghost" : "outline"}
+                  part="secondary"
+                  panel={isPanel}
+                  aria-label={gt`Script actions`}
+                  aria-haspopup="menu"
+                  data-toolbar-control=""
+                  onClick={(event) =>
+                    void openNativeScriptsMenu(
+                      isPanel
+                        ? (panelAnchorRef.current ?? event.currentTarget)
+                        : event.currentTarget,
+                      event.detail === 0 ? "keyboard" : "mouse",
+                    )
                   }
                 />
               }
@@ -348,14 +430,45 @@ export default function ProjectScriptsControl({
                 className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
               />
             </SharedTooltipTrigger>
-            <MenuPopup
-              align="end"
-              {...(isPanel ? { anchor: panelAnchorRef } : {})}
-              className={isPanel ? "w-(--anchor-width)" : undefined}
+          ) : (
+            <Menu
+              open={actionsMenuOpen.scripts}
+              onOpenChange={(open) => openActionsMenu({ scripts: open, imports: false })}
             >
-              {scriptItems}
-            </MenuPopup>
-          </Menu>
+              <SharedTooltipTrigger
+                render={
+                  <MenuTrigger
+                    render={
+                      <ThreadDetailsControl
+                        size={isPanel ? "sm" : "icon-xs"}
+                        variant={isPanel ? "ghost" : "outline"}
+                        part="secondary"
+                        panel={isPanel}
+                        aria-label={gt`Script actions`}
+                        data-toolbar-control=""
+                      />
+                    }
+                  />
+                }
+                label={
+                  <>
+                    <T>Script actions</T>
+                  </>
+                }
+              >
+                <ChevronDownIcon
+                  className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
+                />
+              </SharedTooltipTrigger>
+              <MenuPopup
+                align="end"
+                {...(isPanel ? { anchor: panelAnchorRef } : {})}
+                className={isPanel ? "w-(--anchor-width)" : undefined}
+              >
+                {scriptItems}
+              </MenuPopup>
+            </Menu>
+          )}
         </ActionGroup>
       ) : scripts.length > 0 || importableScripts.length > 0 ? (
         isPanel ? (
@@ -370,7 +483,16 @@ export default function ProjectScriptsControl({
               variant="ghost"
               part="primary"
               aria-label={gt`Project actions`}
-              onClick={() => openActionsMenu({ scripts: false, imports: true })}
+              onClick={(event) => {
+                if (useNativeScriptsMenu) {
+                  void openNativeScriptsMenu(
+                    panelAnchorRef.current ?? event.currentTarget,
+                    event.detail === 0 ? "keyboard" : "mouse",
+                  );
+                } else {
+                  openActionsMenu({ scripts: false, imports: true });
+                }
+              }}
             >
               <WrenchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
               <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
@@ -378,28 +500,65 @@ export default function ProjectScriptsControl({
               </span>
             </ThreadDetailsControl>
             <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-            <Menu
-              highlightItemOnHover={false}
-              open={actionsMenuOpen.imports}
-              onOpenChange={(open) => openActionsMenu({ scripts: false, imports: open })}
-            >
-              <MenuTrigger
-                render={
-                  <ThreadDetailsControl
-                    size="sm"
-                    variant="ghost"
-                    part="secondary"
-                    aria-label={gt`Choose project action`}
-                  />
+            {useNativeScriptsMenu ? (
+              <ThreadDetailsControl
+                size="sm"
+                variant="ghost"
+                part="secondary"
+                aria-label={gt`Choose project action`}
+                aria-haspopup="menu"
+                onClick={(event) =>
+                  void openNativeScriptsMenu(
+                    panelAnchorRef.current ?? event.currentTarget,
+                    event.detail === 0 ? "keyboard" : "mouse",
+                  )
                 }
               >
                 <ChevronDownIcon className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} />
-              </MenuTrigger>
-              <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
-                {scriptItems}
-              </MenuPopup>
-            </Menu>
+              </ThreadDetailsControl>
+            ) : (
+              <Menu
+                highlightItemOnHover={false}
+                open={actionsMenuOpen.imports}
+                onOpenChange={(open) => openActionsMenu({ scripts: false, imports: open })}
+              >
+                <MenuTrigger
+                  render={
+                    <ThreadDetailsControl
+                      size="sm"
+                      variant="ghost"
+                      part="secondary"
+                      aria-label={gt`Choose project action`}
+                    />
+                  }
+                >
+                  <ChevronDownIcon className={THREAD_DETAILS_PANEL_CHEVRON_CLASS} />
+                </MenuTrigger>
+                <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
+                  {scriptItems}
+                </MenuPopup>
+              </Menu>
+            )}
           </div>
+        ) : useNativeScriptsMenu ? (
+          <Button
+            size="xs"
+            variant="outline"
+            aria-label={gt`Project actions`}
+            aria-haspopup="menu"
+            onClick={(event) =>
+              void openNativeScriptsMenu(
+                event.currentTarget,
+                event.detail === 0 ? "keyboard" : "mouse",
+              )
+            }
+          >
+            <WrenchIcon className="size-3.5" />
+            <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
+              <T context="project actions menu">Actions</T>
+            </span>
+            <ChevronDownIcon className="size-3.5" />
+          </Button>
         ) : (
           <Menu
             highlightItemOnHover={false}

@@ -1,6 +1,8 @@
 import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
+  use,
+  useEffect,
   useLayoutEffect,
   useState,
   type MouseEventHandler,
@@ -12,11 +14,14 @@ import { ScrollArea } from "../ui/scroll-area";
 import { cn } from "../../lib/utils";
 import { Popover, PopoverPopup, PopoverCreateHandle } from "../ui/popover";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { BackgroundThreadContext } from "./backgroundThread";
 import { useChatCanvas } from "./ChatCanvasContext";
 import {
   THREAD_DETAILS_CARD_GAP,
   resolveThreadDetailsCardDensity,
 } from "./threadDetailsCardLayout";
+import { useShouldUseMacosNativeThreadDetailsCard } from "../../lib/macosNativeUi";
+import { attachMacosThreadDetailsMirror } from "../../lib/macosThreadDetailsMirror";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -66,7 +71,9 @@ export function ThreadDetailsCard({
   children: (density: "full" | "compact" | "essential") => ReactNode;
 }) {
   const gt = useGT();
-  const ownerDocument = useOwnerWindow().document;
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+  const backgroundThread = use(BackgroundThreadContext);
   const detailsArea = workspaceAreaProps("details", 3, gt`Thread details`);
   const canvas = useChatCanvas();
   const preferredPlacement = canvas?.preferredDetailsCard ?? null;
@@ -102,7 +109,20 @@ export function ThreadDetailsCard({
     panels.setThreadPanelOpen(threadRef, "popover", false);
     panels.setThreadPanelOpen(threadRef, "inline", true);
   }, [mode, popoverOpen, threadRef]);
+  const [cardElement, setCardElement] = useState<HTMLDivElement | null>(null);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
+  const shouldMirrorNativeCard =
+    useShouldUseMacosNativeThreadDetailsCard() &&
+    typeof window !== "undefined" &&
+    ownerWindow === window &&
+    !backgroundThread;
+  const cardVisible =
+    (mode === "inline" && Boolean(placement) && inlineOpen) || (mode === "popover" && popoverOpen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the imperative DOM mirror syncing this card to the native macOS SwiftUI overlay
+  useEffect(() => {
+    if (!shouldMirrorNativeCard || !cardVisible || !cardElement) return;
+    return attachMacosThreadDetailsMirror(cardElement);
+  }, [shouldMirrorNativeCard, cardVisible, cardElement]);
   const { environmentId, threadId } = threadRef;
   // Re-measures when the density or measurement key changes, so each density's
   // height is measured once it renders.
@@ -153,6 +173,7 @@ export function ThreadDetailsCard({
   ]);
   const card = (
     <div
+      ref={setCardElement}
       className={cn(
         "dropdown-glass isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&

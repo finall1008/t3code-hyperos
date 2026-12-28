@@ -12,6 +12,7 @@ import {
 import { useFileCopy } from "./components/files/useFileCopy";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
+import { isMacosNativeUiAvailable } from "./lib/macosNativeUi";
 import {
   openRemoteEditorUrl,
   useRemoteCapableEditors,
@@ -30,6 +31,8 @@ import type { MessageResolver } from "./i18n/messages";
 export type FileContextMenuAction =
   | "reveal-in-folder"
   | "open"
+  | "quick-look"
+  | "share"
   /** Submenu parent; never the activated id. */
   | "open-with"
   | `editor:${EditorId}`;
@@ -210,13 +213,60 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     });
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
     const canCopy = copyFile !== null && absolutePath !== null && target.isDirectory !== true;
-    const menu = [
+    const nativeUiBridge = isMacosNativeUiAvailable()
+      ? window.desktopBridge?.macosNativeUi
+      : undefined;
+    const canQuickLook =
+      Boolean(nativeUiBridge?.showQuickLook) &&
+      isLocalExec &&
+      absolutePath !== null &&
+      target.isDirectory !== true;
+    const canShare =
+      Boolean(nativeUiBridge?.showSharePicker) && isLocalExec && absolutePath !== null;
+    const menu: ContextMenuItem<FileContextMenuAction | "copy-file">[] = [
       ...items,
+      ...(canQuickLook
+        ? [
+            {
+              id: "quick-look" as const,
+              label: resolve(msg("Quick Look")),
+              icon: "eye",
+              separatorBefore: items.length > 0,
+            },
+          ]
+        : []),
+      ...(canShare
+        ? [
+            {
+              id: "share" as const,
+              label: resolve(msg("Share…")),
+              icon: "share",
+              separatorBefore: !canQuickLook && items.length > 0,
+            },
+          ]
+        : []),
       ...(canCopy ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }] : []),
     ];
     if (menu.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(menu, position, source);
     if (clicked === null) return;
+    if (clicked === "quick-look") {
+      if (canQuickLook && absolutePath !== null) {
+        void nativeUiBridge?.showQuickLook({ paths: [absolutePath] }).catch(() => undefined);
+      }
+      return;
+    }
+    if (clicked === "share") {
+      if (canShare && absolutePath !== null) {
+        void nativeUiBridge
+          ?.showSharePicker({
+            filePaths: [absolutePath],
+            ...(position ? { position } : {}),
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
     if (clicked === "copy-file") {
       if (canCopy) copyFile(target.workspaceRoot ?? absolutePath, absolutePath);
       return;

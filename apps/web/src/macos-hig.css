@@ -5,13 +5,20 @@
 
 html[data-macos-glass] {
   --macos-accent: #007aff;
-  --macos-accent-hover: #0066d6;
-  --macos-accent-soft: rgb(0 122 255 / 14%);
-  --macos-accent-soft-strong: rgb(0 122 255 / 20%);
-  --macos-accent-border: rgb(0 122 255 / 28%);
-  --macos-sidebar-inset: 10px;
-  --macos-sidebar-gap: 6px;
-  --macos-sidebar-radius: 16px;
+  --macos-accent-light-1: #3395ff;
+  --macos-accent-light-2: #66afff;
+  --macos-accent-light-3: #99caff;
+  --macos-accent-dark-1: #0066d6;
+  --macos-accent-dark-2: #0052ad;
+  --macos-accent-dark-3: #003d82;
+  --macos-accent-hover: var(--macos-accent-dark-1);
+  --macos-accent-soft: color-mix(in srgb, var(--macos-accent) 14%, transparent);
+  --macos-accent-soft-strong: color-mix(in srgb, var(--macos-accent) 20%, transparent);
+  --macos-accent-border: color-mix(in srgb, var(--macos-accent) 28%, transparent);
+  /* Default flush edge-to-edge sidebar: zero outer inset, zero outer border frame. */
+  --macos-sidebar-inset: 0px;
+  --macos-sidebar-gap: 0px;
+  --macos-sidebar-radius: 0px;
   --glass-blur: 28px;
   --glass-saturation: 1.85;
   --glass-opacity: 76%;
@@ -30,21 +37,28 @@ html[data-macos-glass] {
     inset 0 1px 0 rgb(255 255 255 / 14%), inset 0 0 0 0.5px rgb(255 255 255 / 11%),
     0 4px 16px rgb(0 0 0 / 34%);
   --macos-sidebar-row-hover-light: rgb(0 0 0 / 5%);
-  --macos-sidebar-row-active-light: rgb(0 122 255 / 14%);
+  --macos-sidebar-row-active-light: var(--macos-accent-soft);
   --macos-sidebar-row-hover-dark: rgb(255 255 255 / 7.5%);
-  --macos-sidebar-row-active-dark: rgb(10 132 255 / 26%);
+  --macos-sidebar-row-active-dark: color-mix(in srgb, var(--macos-accent) 26%, transparent);
   -webkit-font-smoothing: antialiased;
 }
 
 html[data-macos-glass].dark {
   --macos-accent: #0a84ff;
-  --macos-accent-hover: #409cff;
-  --macos-accent-soft: rgb(10 132 255 / 22%);
-  --macos-accent-soft-strong: rgb(10 132 255 / 30%);
-  --macos-accent-border: rgb(10 132 255 / 44%);
+  --macos-accent-hover: var(--macos-accent-light-1);
+  --macos-accent-soft: color-mix(in srgb, var(--macos-accent) 22%, transparent);
+  --macos-accent-soft-strong: color-mix(in srgb, var(--macos-accent) 30%, transparent);
+  --macos-accent-border: color-mix(in srgb, var(--macos-accent) 44%, transparent);
   --glass-blur: 30px;
   --glass-saturation: 1.75;
   --glass-opacity: 72%;
+}
+
+/* Optional floating card layout when explicitly selected in the Liquid Glass Control Center. */
+html[data-macos-glass][data-macos-sidebar-style="floating"] {
+  --macos-sidebar-inset: 10px;
+  --macos-sidebar-gap: 6px;
+  --macos-sidebar-radius: var(--macos-sidebar-custom-radius, 16px);
 }
 
 /* Keep the root canvas transparent so AppKit's cutout backdrop + NSGlassEffectView show through. */
@@ -56,13 +70,13 @@ html[data-macos-glass] [data-slot="sidebar-wrapper"] {
   background-image: none !important;
 }
 
-/* Keep the main workspace canvas crisp and opaque beside the floating Liquid Glass sidebar. */
+/* Keep the main workspace canvas crisp and opaque beside the Liquid Glass sidebar. */
 html[data-macos-glass] [data-slot="sidebar-inset"] {
   background-color: var(--background);
 }
 
 /* ============================================================================
- * 1. Floating Liquid Glass Sidebar (macOS 26/27 Tahoe)
+ * 1. Flush (Default) & Optional Floating Liquid Glass Sidebar
  * ========================================================================== */
 
 html[data-macos-glass] [data-app-sidebar][data-slot="sidebar-container"] {
@@ -74,22 +88,77 @@ html[data-macos-glass] [data-app-sidebar][data-slot="sidebar-container"] {
   background-color: transparent !important;
 }
 
-/* Transparent inner card exposing the native NSVisualEffectView + NSGlassEffectView underneath. */
+/* Flush mode: edge-to-edge borderless sidebar with only an ultra-subtle right edge hairline. */
+html[data-macos-glass]:not([data-macos-sidebar-style="floating"])
+  [data-app-sidebar][data-slot="sidebar-container"] {
+  border-right: 0.5px solid rgb(0 0 0 / 6%) !important;
+}
+
+html[data-macos-glass].dark:not([data-macos-sidebar-style="floating"])
+  [data-app-sidebar][data-slot="sidebar-container"] {
+  border-right: 0.5px solid rgb(255 255 255 / 7%) !important;
+}
+
+html[data-macos-glass][data-macos-increase-contrast="true"]:not(
+    [data-macos-sidebar-style="floating"]
+  )
+  [data-app-sidebar][data-slot="sidebar-container"] {
+  border-right: 1px solid rgb(0 0 0 / 16%) !important;
+}
+
+html[data-macos-glass].dark[data-macos-increase-contrast="true"]:not(
+    [data-macos-sidebar-style="floating"]
+  )
+  [data-app-sidebar][data-slot="sidebar-container"] {
+  border-right: 1px solid rgb(255 255 255 / 20%) !important;
+}
+
+/* Transparent inner surface exposing the native NSVisualEffectView + NSGlassEffectView underneath. */
 html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] {
   background-color: transparent !important;
   background-image: none !important;
-  border-radius: var(--macos-sidebar-radius);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
   overflow: hidden;
-  box-shadow: var(--macos-glass-rim-light);
   transition: box-shadow 180ms ease;
 }
 
-html[data-macos-glass].dark [data-app-sidebar] [data-slot="sidebar-inner"] {
+/* Floating card mode restores rounded corners and glass rim highlight. */
+html[data-macos-glass][data-macos-sidebar-style="floating"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
+  border-radius: var(--macos-sidebar-radius);
+  box-shadow: var(--macos-glass-rim-light);
+}
+
+html[data-macos-glass].dark[data-macos-sidebar-style="floating"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
   box-shadow: var(--macos-glass-rim-dark);
 }
 
-/* Align sidebar titlebar controls with macOS traffic lights (y=26px) and main topbar centerline. */
+/* Solid material or macOS Reduce Transparency accessibility mode: clean opaque native surface. */
+html[data-macos-glass][data-macos-glass-material="solid"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"],
+html[data-macos-glass][data-macos-reduce-transparency="true"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
+  background-color: var(--background) !important;
+}
+
+/* Align sidebar titlebar controls with macOS traffic lights (x=16px in flush, shifted in floating). */
 html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] {
+  --workspace-titlebar-content-left: calc(
+    var(--workspace-controls-left) + var(--workspace-titlebar-control-size) +
+      var(--workspace-titlebar-control-gap)
+  );
+}
+
+html[data-macos-glass][data-macos-sidebar-style="floating"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
   --workspace-titlebar-content-left: calc(
     var(--workspace-controls-left) - var(--macos-sidebar-inset) +
       var(--workspace-titlebar-control-size) + var(--workspace-titlebar-control-gap)
@@ -97,11 +166,18 @@ html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] {
 }
 
 html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-inner"] .drag-region {
+  height: var(--workspace-topbar-height);
+}
+
+html[data-macos-glass][data-macos-sidebar-style="floating"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"]
+  .drag-region {
   height: calc(var(--workspace-topbar-height) - var(--macos-sidebar-inset));
   padding-bottom: var(--macos-sidebar-inset);
 }
 
-/* Subtle glass badge for Dev / Nightly environment pill inside the floating sidebar. */
+/* Subtle glass badge for Dev / Nightly environment pill inside the sidebar. */
 html[data-macos-glass] [data-app-sidebar] [data-environment-identification="pill"] {
   border-radius: 9999px;
   background-color: rgb(0 0 0 / 6%);
@@ -167,7 +243,7 @@ html[data-macos-glass].dark [data-app-sidebar] {
   --contrast-sidebar-border: rgb(255 255 255 / 11%);
 }
 
-/* macOS Tahoe rounded capsule thread rows with authentic Accent Blue active selection. */
+/* macOS Tahoe rounded capsule thread rows with live System Accent Color active selection. */
 html[data-macos-glass] [data-app-sidebar] [data-sidebar-row] {
   border-radius: 10px;
   transition:
@@ -176,16 +252,24 @@ html[data-macos-glass] [data-app-sidebar] [data-sidebar-row] {
 }
 
 html[data-macos-glass] [data-app-sidebar] [data-sidebar-row][aria-current="page"] {
-  background: linear-gradient(180deg, rgb(0 122 255 / 18%), rgb(0 122 255 / 13%));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--macos-accent) 18%, transparent),
+    color-mix(in srgb, var(--macos-accent) 13%, transparent)
+  );
   box-shadow:
-    inset 0 0 0 0.5px rgb(0 122 255 / 26%),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--macos-accent) 26%, transparent),
     inset 0 1px 0 rgb(255 255 255 / 38%);
 }
 
 html[data-macos-glass].dark [data-app-sidebar] [data-sidebar-row][aria-current="page"] {
-  background: linear-gradient(180deg, rgb(10 132 255 / 32%), rgb(10 132 255 / 22%));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--macos-accent) 32%, transparent),
+    color-mix(in srgb, var(--macos-accent) 22%, transparent)
+  );
   box-shadow:
-    inset 0 0 0 0.5px rgb(10 132 255 / 44%),
+    inset 0 0 0 0.5px color-mix(in srgb, var(--macos-accent) 44%, transparent),
     inset 0 1px 0 rgb(255 255 255 / 14%);
 }
 
@@ -194,12 +278,14 @@ html[data-macos-glass] [data-app-sidebar] [data-sidebar="menu-button"] {
   border-radius: 9999px;
 }
 
-/* Soften sidebar chrome and rim highlight when the window resigns key status. */
-html[data-macos-glass][data-window-focused="false"] [data-app-sidebar] [data-slot="sidebar-inner"] {
+/* Soften sidebar chrome when the window resigns key status (rim highlight only in floating mode). */
+html[data-macos-glass][data-macos-sidebar-style="floating"][data-window-focused="false"]
+  [data-app-sidebar]
+  [data-slot="sidebar-inner"] {
   box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 8%);
 }
 
-html[data-macos-glass].dark[data-window-focused="false"]
+html[data-macos-glass].dark[data-macos-sidebar-style="floating"][data-window-focused="false"]
   [data-app-sidebar]
   [data-slot="sidebar-inner"] {
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 8%);
@@ -221,7 +307,7 @@ html[data-macos-glass][data-window-focused="true"]
   transition: opacity 180ms ease;
 }
 
-/* Keep the resize rail cleanly centered in the gap beside the floating card. */
+/* Keep the resize rail cleanly aligned on the sidebar edge. */
 html[data-macos-glass] [data-app-sidebar] [data-slot="sidebar-rail"] {
   right: -1px;
 }
@@ -239,6 +325,12 @@ html[data-macos-glass] [data-chat-header] {
 
 html[data-macos-glass].dark [data-chat-header] {
   border-bottom-color: rgb(255 255 255 / 7%);
+}
+
+html[data-macos-glass][data-macos-reduce-transparency="true"] [data-chat-header] {
+  background-color: var(--background);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Circular macOS toolbar button for the sidebar toggle. */
@@ -277,6 +369,14 @@ html[data-macos-glass] [data-workspace-titlebar-controls] [data-panel-layout-con
 html[data-macos-glass].dark [data-workspace-titlebar-controls] [data-panel-layout-controls] {
   background-color: var(--macos-pill-bg-dark);
   box-shadow: var(--macos-pill-shadow-dark);
+}
+
+html[data-macos-glass][data-macos-reduce-transparency="true"]
+  [data-workspace-titlebar-controls]
+  [data-panel-layout-controls] {
+  background-color: var(--popover);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 html[data-macos-glass] [data-workspace-titlebar-controls] [data-panel-layout-controls] button {
@@ -345,6 +445,82 @@ html[data-macos-glass].dark [data-slot="composer-host"] {
     0 18px 46px -16px rgb(0 0 0 / 72%);
 }
 
+/* Physics-based Snell's Law Liquid Glass refracting scrolling chat messages underneath.
+   Uses kube.io's convex-squircle displacement + Fresnel specular rim SVG filter matched
+   1:1 to the live composer bounds (no heavy post-blur that destroys optical lens curvature). */
+html[data-macos-glass][data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-shell"]::before,
+html[data-macos-glass][data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"]::before {
+  background: rgb(255 255 255 / 16%) !important;
+  -webkit-backdrop-filter: url(#t3-macos-composer-liquid-glass);
+  backdrop-filter: url(#t3-macos-composer-liquid-glass);
+}
+
+html[data-macos-glass].dark[data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-shell"]::before,
+html[data-macos-glass].dark[data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"]::before {
+  background: rgb(24 24 28 / 22%) !important;
+  -webkit-backdrop-filter: url(#t3-macos-composer-liquid-glass);
+  backdrop-filter: url(#t3-macos-composer-liquid-glass);
+}
+
+html[data-macos-glass][data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"] {
+  background: transparent !important;
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 80%),
+    0 0 0 0.5px rgb(0 0 0 / 6%),
+    0 8px 26px -8px rgb(0 0 0 / 16%),
+    0 1px 4px rgb(0 0 0 / 6%);
+}
+
+html[data-macos-glass].dark[data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"] {
+  background: transparent !important;
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 24%),
+    0 0 0 0.5px rgb(255 255 255 / 12%),
+    0 14px 38px -10px rgb(0 0 0 / 68%),
+    0 2px 6px rgb(0 0 0 / 38%);
+}
+
+html[data-macos-glass][data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"]::after {
+  border-color: rgb(0 0 0 / 6%);
+  box-shadow: none;
+}
+
+html[data-macos-glass].dark[data-macos-composer-glass="true"]:not(
+    [data-macos-glass-material="solid"]
+  ):not([data-macos-reduce-transparency="true"])
+  [data-slot="composer-host"]::after {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+/* Hide the DOM copy of Thread Details Card while the native SwiftUI Liquid Glass overlay is active,
+   preserving exact layout geometry and density measurements underneath. */
+html[data-macos-glass] [data-thread-details-card][data-macos-native-overlay="active"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
 /* ============================================================================
  * 4. Modals, Settings Sheet, Popovers, Menus, Switches & Scrollbars
  * ========================================================================== */
@@ -358,6 +534,16 @@ html[data-macos-glass] [data-slot="dialog-backdrop"] {
 
 html[data-macos-glass].dark [data-slot="dialog-backdrop"] {
   background-color: rgb(8 8 10 / 68%);
+}
+
+html[data-macos-glass][data-macos-reduce-transparency="true"] [data-slot="dialog-backdrop"] {
+  background-color: rgb(244 244 247 / 86%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+html[data-macos-glass].dark[data-macos-reduce-transparency="true"] [data-slot="dialog-backdrop"] {
+  background-color: rgb(8 8 10 / 86%);
 }
 
 /* Elevated macOS Tahoe Settings / Usage sheet. */
@@ -377,7 +563,7 @@ html[data-macos-glass].dark [data-app-modal] {
     0 32px 96px -18px rgb(0 0 0 / 82%);
 }
 
-/* Popovers and menus: Liquid Glass corners, saturation & macOS Accent Blue focus highlights.
+/* Popovers and menus: Liquid Glass corners, crisp light-mode readability & live System Accent highlights.
    Target `.dropdown-glass` so transparent panel-variant popovers (Thread details) keep a single frame. */
 html[data-macos-glass] [data-slot="popover-popup"].dropdown-glass,
 html[data-macos-glass] [data-slot="menu-popup"] {
@@ -390,12 +576,30 @@ html[data-macos-glass] [data-slot="menu-popup"] {
     0 0 0 0.5px rgb(0 0 0 / 10%);
 }
 
+/* Light-mode glass menus & popovers: keep high opacity so underlying sidebar text never bleeds through. */
+html[data-macos-glass]:not(.dark) [data-slot="popover-popup"].dropdown-glass,
+html[data-macos-glass]:not(.dark) [data-slot="menu-popup"] {
+  --glass-opacity: 92%;
+  background: rgb(252 252 254 / 88%);
+  background-color: rgb(252 252 254 / 88%);
+}
+
 html[data-macos-glass].dark [data-slot="popover-popup"].dropdown-glass,
 html[data-macos-glass].dark [data-slot="menu-popup"] {
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 14%),
     0 20px 52px -14px rgb(0 0 0 / 78%),
     0 0 0 0.5px rgb(255 255 255 / 12%);
+}
+
+html[data-macos-glass][data-macos-reduce-transparency="true"]
+  [data-slot="popover-popup"].dropdown-glass,
+html[data-macos-glass][data-macos-reduce-transparency="true"] [data-slot="menu-popup"] {
+  --glass-opacity: 100%;
+  background: var(--popover);
+  background-color: var(--popover);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 html[data-macos-glass] [data-slot="menu-popup"] [data-highlighted] {
@@ -408,7 +612,7 @@ html[data-macos-glass] [data-slot="menu-popup"] [data-highlighted] svg {
   color: #ffffff;
 }
 
-/* Native macOS Accent Blue switches. */
+/* Native macOS System Accent switches. */
 html[data-macos-glass] [data-slot="switch"][data-checked] {
   background-color: var(--macos-accent);
 }

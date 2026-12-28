@@ -26,6 +26,8 @@ export interface ContextMenuItem<T extends string = string> {
   id: T;
   label: string;
   detail?: string;
+  subtitle?: string;
+  badge?: string;
   destructive?: boolean;
   disabled?: boolean;
   header?: boolean;
@@ -45,6 +47,8 @@ export interface ContextMenuItemSchemaType {
   readonly id: string;
   readonly label: string;
   readonly detail?: string;
+  readonly subtitle?: string;
+  readonly badge?: string;
   readonly destructive?: boolean;
   readonly disabled?: boolean;
   readonly header?: boolean;
@@ -59,6 +63,8 @@ export const ContextMenuItemSchema: Schema.Codec<ContextMenuItemSchemaType> = Sc
   id: Schema.String,
   label: Schema.String,
   detail: Schema.optionalKey(Schema.String),
+  subtitle: Schema.optionalKey(Schema.String),
+  badge: Schema.optionalKey(Schema.String),
   destructive: Schema.optionalKey(Schema.Boolean),
   disabled: Schema.optionalKey(Schema.Boolean),
   header: Schema.optionalKey(Schema.Boolean),
@@ -1333,13 +1339,55 @@ export interface DesktopBridge {
   /** Tracks key-window focus state for macOS inactive glass styling. */
   getWindowFocusState?: () => boolean;
   onWindowFocusChange?: (listener: (focused: boolean) => void) => () => void;
-  /** Native macOS 26+ Liquid Glass floating sidebar surface controller. */
+  /** Native macOS 26+ Liquid Glass surface controller & live system palette bridge. */
   macosGlass?: {
     getCapabilities: () => DesktopMacosGlassCapabilities;
     updateSidebarRect: (rect: DesktopMacosSidebarGlassRect) => Promise<void>;
     setBackdropAppearance: (appearance: DesktopMacosBackdropAppearance) => Promise<void>;
+    setConfig?: (config: DesktopMacosGlassConfig) => Promise<void>;
+    getSystemPalette?: () => DesktopMacosSystemPalette | null;
+    onSystemPaletteChange?: (listener: (palette: DesktopMacosSystemPalette) => void) => () => void;
+    performHaptic?: (pattern: DesktopMacosHapticPattern) => Promise<void>;
+  };
+  /** Native macOS AppKit + SwiftUI controls (menus, sheets, DatePicker, Quick Look, HUD, Menu Bar, Control Center, native overlays). */
+  macosNativeUi?: {
+    getCapabilities: () => DesktopMacosNativeUiCapabilities;
+    getPreferences: () => Promise<DesktopMacosNativeUiPreferences>;
+    setPreferences: (
+      preferences: Partial<DesktopMacosNativeUiPreferences>,
+    ) => Promise<DesktopMacosNativeUiPreferences>;
+    openControlCenter: (tab?: "appearance" | "interactions" | "inventory") => Promise<void>;
+    showCustomSnooze: (
+      input?: DesktopMacosCustomSnoozeInput,
+    ) => Promise<DesktopMacosCustomSnoozeResult>;
+    showHudToast: (input: DesktopMacosHudToastInput) => Promise<void>;
+    pickColor: (input?: DesktopMacosColorPickerInput) => Promise<string | null>;
+    showQuickLook: (input: DesktopMacosQuickLookInput) => Promise<boolean>;
+    showSharePicker: (input: DesktopMacosShareInput) => Promise<boolean>;
+    updateMenuBarState: (state: DesktopMacosMenuBarState) => Promise<void>;
+    updateTitlebarControlsOverlay?: (state: DesktopMacosTitlebarControlsOverlay) => Promise<void>;
+    updateThreadDetailsOverlay?: (state: DesktopMacosThreadDetailsOverlay) => Promise<void>;
+    onEvent: (listener: (event: DesktopMacosNativeUiEvent) => void) => () => void;
   };
 }
+
+export const DesktopMacosGlassMaterialSchema = Schema.Literals([
+  "liquid-regular",
+  "liquid-clear",
+  "vibrancy",
+  "solid",
+]);
+export type DesktopMacosGlassMaterial = typeof DesktopMacosGlassMaterialSchema.Type;
+
+export const DesktopMacosSidebarStyleSchema = Schema.Literals(["flush", "floating"]);
+export type DesktopMacosSidebarStyle = typeof DesktopMacosSidebarStyleSchema.Type;
+
+export const DesktopMacosHapticPatternSchema = Schema.Literals([
+  "generic",
+  "alignment",
+  "level-change",
+]);
+export type DesktopMacosHapticPattern = typeof DesktopMacosHapticPatternSchema.Type;
 
 export const DesktopMacosGlassCapabilitiesSchema = Schema.Struct({
   available: Schema.Boolean,
@@ -1355,6 +1403,7 @@ export const DesktopMacosSidebarGlassRectSchema = Schema.Struct({
   height: Schema.Number,
   cornerRadius: Schema.Number,
   visible: Schema.Boolean,
+  flush: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopMacosSidebarGlassRect = typeof DesktopMacosSidebarGlassRectSchema.Type;
 
@@ -1363,6 +1412,246 @@ export const DesktopMacosBackdropAppearanceSchema = Schema.Struct({
   backdropColor: Schema.optionalKey(Schema.String),
 });
 export type DesktopMacosBackdropAppearance = typeof DesktopMacosBackdropAppearanceSchema.Type;
+
+export const DesktopMacosGlassConfigSchema = Schema.Struct({
+  material: DesktopMacosGlassMaterialSchema,
+  sidebarStyle: DesktopMacosSidebarStyleSchema,
+  tintStrength: Schema.Number,
+  cornerRadius: Schema.Number,
+  interactive: Schema.Boolean,
+});
+export type DesktopMacosGlassConfig = typeof DesktopMacosGlassConfigSchema.Type;
+
+export const DesktopMacosSystemPaletteSchema = Schema.Struct({
+  accent: Schema.String,
+  accentLight1: Schema.String,
+  accentLight2: Schema.String,
+  accentLight3: Schema.String,
+  accentDark1: Schema.String,
+  accentDark2: Schema.String,
+  accentDark3: Schema.String,
+  isDark: Schema.Boolean,
+  reduceTransparency: Schema.Boolean,
+  increaseContrast: Schema.Boolean,
+  accentName: Schema.String,
+});
+export type DesktopMacosSystemPalette = typeof DesktopMacosSystemPaletteSchema.Type;
+
+export const DesktopMacosNativeUiCapabilitiesSchema = Schema.Struct({
+  available: Schema.Boolean,
+  swiftUi: Schema.Boolean,
+  liquidGlass: Schema.Boolean,
+  interactiveGlass: Schema.Boolean,
+  quickLook: Schema.Boolean,
+  colorSampler: Schema.Boolean,
+  statusItem: Schema.Boolean,
+  haptics: Schema.Boolean,
+  osVersion: Schema.String,
+});
+export type DesktopMacosNativeUiCapabilities = typeof DesktopMacosNativeUiCapabilitiesSchema.Type;
+
+export const DesktopMacosNativeUiPreferencesSchema = Schema.Struct({
+  glassMaterial: DesktopMacosGlassMaterialSchema,
+  sidebarStyle: DesktopMacosSidebarStyleSchema,
+  tintStrength: Schema.Number,
+  cornerRadius: Schema.Number,
+  interactiveGlass: Schema.Boolean,
+  nativeContextMenus: Schema.Boolean,
+  nativeDropdownMenus: Schema.Boolean,
+  nativeConfirmSheets: Schema.Boolean,
+  nativeCustomSnooze: Schema.Boolean,
+  nativeHudToasts: Schema.Boolean,
+  nativeMenuBarItem: Schema.Boolean,
+  hapticsEnabled: Schema.Boolean,
+  nativeTitlebarControls: Schema.Boolean,
+  nativeThreadDetailsCard: Schema.Boolean,
+  composerLiquidGlass: Schema.Boolean,
+});
+export type DesktopMacosNativeUiPreferences = typeof DesktopMacosNativeUiPreferencesSchema.Type;
+
+export const DEFAULT_MACOS_NATIVE_UI_PREFERENCES: DesktopMacosNativeUiPreferences = {
+  glassMaterial: "liquid-regular",
+  sidebarStyle: "flush",
+  tintStrength: 0.2,
+  cornerRadius: 0,
+  interactiveGlass: true,
+  nativeContextMenus: true,
+  nativeDropdownMenus: true,
+  nativeConfirmSheets: true,
+  nativeCustomSnooze: true,
+  nativeHudToasts: true,
+  nativeMenuBarItem: true,
+  hapticsEnabled: true,
+  nativeTitlebarControls: true,
+  nativeThreadDetailsCard: true,
+  composerLiquidGlass: true,
+};
+
+export const DesktopMacosCustomSnoozeInputSchema = Schema.Struct({
+  initialTimestampMs: Schema.optionalKey(Schema.Number),
+  title: Schema.optionalKey(Schema.String),
+  subtitle: Schema.optionalKey(Schema.String),
+  anchor: Schema.optionalKey(
+    Schema.Struct({
+      x: Schema.Number,
+      y: Schema.Number,
+      width: Schema.Number,
+      height: Schema.Number,
+    }),
+  ),
+});
+export type DesktopMacosCustomSnoozeInput = typeof DesktopMacosCustomSnoozeInputSchema.Type;
+
+export const DesktopMacosCustomSnoozeResultSchema = Schema.NullOr(
+  Schema.Struct({
+    snoozedUntil: Schema.String,
+  }),
+);
+export type DesktopMacosCustomSnoozeResult = typeof DesktopMacosCustomSnoozeResultSchema.Type;
+
+export const DesktopMacosHudToastInputSchema = Schema.Struct({
+  title: Schema.String,
+  message: Schema.optionalKey(Schema.String),
+  tone: Schema.optionalKey(Schema.Literals(["info", "success", "warning", "error", "loading"])),
+  symbol: Schema.optionalKey(Schema.String),
+  durationMs: Schema.optionalKey(Schema.Number),
+  actionLabel: Schema.optionalKey(Schema.String),
+  actionId: Schema.optionalKey(Schema.String),
+});
+export type DesktopMacosHudToastInput = typeof DesktopMacosHudToastInputSchema.Type;
+
+export const DesktopMacosColorPickerInputSchema = Schema.Struct({
+  initialHex: Schema.optionalKey(Schema.String),
+  mode: Schema.optionalKey(Schema.Literals(["panel", "eyedropper"])),
+});
+export type DesktopMacosColorPickerInput = typeof DesktopMacosColorPickerInputSchema.Type;
+
+export const DesktopMacosQuickLookInputSchema = Schema.Struct({
+  paths: Schema.Array(Schema.String),
+  index: Schema.optionalKey(Schema.Number),
+});
+export type DesktopMacosQuickLookInput = typeof DesktopMacosQuickLookInputSchema.Type;
+
+export const DesktopMacosShareInputSchema = Schema.Struct({
+  text: Schema.optionalKey(Schema.String),
+  url: Schema.optionalKey(Schema.String),
+  filePaths: Schema.optionalKey(Schema.Array(Schema.String)),
+  position: Schema.optionalKey(
+    Schema.Struct({
+      x: Schema.Number,
+      y: Schema.Number,
+    }),
+  ),
+});
+export type DesktopMacosShareInput = typeof DesktopMacosShareInputSchema.Type;
+
+export const DesktopMacosMenuBarThreadItemSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  projectName: Schema.optionalKey(Schema.String),
+  status: Schema.Literals(["running", "waiting", "completed", "snoozed", "idle"]),
+  updatedLabel: Schema.optionalKey(Schema.String),
+});
+export type DesktopMacosMenuBarThreadItem = typeof DesktopMacosMenuBarThreadItemSchema.Type;
+
+export const DesktopMacosMenuBarStateSchema = Schema.Struct({
+  enabled: Schema.Boolean,
+  runningCount: Schema.Number,
+  waitingCount: Schema.Number,
+  snoozedCount: Schema.Number,
+  threads: Schema.Array(DesktopMacosMenuBarThreadItemSchema),
+});
+export type DesktopMacosMenuBarState = typeof DesktopMacosMenuBarStateSchema.Type;
+
+export const DesktopMacosTitlebarControlItemSchema = Schema.Struct({
+  id: Schema.String,
+  symbol: Schema.String,
+  label: Schema.String,
+  active: Schema.Boolean,
+  disabled: Schema.Boolean,
+});
+export type DesktopMacosTitlebarControlItem = typeof DesktopMacosTitlebarControlItemSchema.Type;
+
+export const DesktopMacosTitlebarControlsOverlaySchema = Schema.Struct({
+  visible: Schema.Boolean,
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  buttons: Schema.Array(DesktopMacosTitlebarControlItemSchema),
+});
+export type DesktopMacosTitlebarControlsOverlay =
+  typeof DesktopMacosTitlebarControlsOverlaySchema.Type;
+
+export const DesktopMacosThreadDetailsAccessoryActionSchema = Schema.Struct({
+  actionId: Schema.String,
+  icon: Schema.String,
+  label: Schema.String,
+});
+export type DesktopMacosThreadDetailsAccessoryAction =
+  typeof DesktopMacosThreadDetailsAccessoryActionSchema.Type;
+
+export const DesktopMacosThreadDetailsToneSchema = Schema.Literals([
+  "default",
+  "positive",
+  "negative",
+  "warning",
+  "accent",
+]);
+
+export const DesktopMacosThreadDetailsRowSchema = Schema.Struct({
+  kind: Schema.Literals(["action", "heading", "text", "usage-pill", "meter"]),
+  label: Schema.String,
+  actionId: Schema.optionalKey(Schema.String),
+  icon: Schema.optionalKey(Schema.String),
+  secondary: Schema.optionalKey(Schema.String),
+  trailingText: Schema.optionalKey(Schema.String),
+  trailingTone: Schema.optionalKey(DesktopMacosThreadDetailsToneSchema),
+  badge: Schema.optionalKey(Schema.String),
+  additions: Schema.optionalKey(Schema.String),
+  deletions: Schema.optionalKey(Schema.String),
+  chevron: Schema.optionalKey(Schema.Literals(["down", "right", "none"])),
+  disabled: Schema.optionalKey(Schema.Boolean),
+  muted: Schema.optionalKey(Schema.Boolean),
+  valueText: Schema.optionalKey(Schema.String),
+  percent: Schema.optionalKey(Schema.Number),
+  markerPercent: Schema.optionalKey(Schema.Number),
+  tone: Schema.optionalKey(DesktopMacosThreadDetailsToneSchema),
+  compact: Schema.optionalKey(Schema.Boolean),
+  accessoryActions: Schema.optionalKey(
+    Schema.Array(DesktopMacosThreadDetailsAccessoryActionSchema),
+  ),
+});
+export type DesktopMacosThreadDetailsRow = typeof DesktopMacosThreadDetailsRowSchema.Type;
+
+export const DesktopMacosThreadDetailsSectionSchema = Schema.Struct({
+  id: Schema.String,
+  rows: Schema.Array(DesktopMacosThreadDetailsRowSchema),
+});
+export type DesktopMacosThreadDetailsSection = typeof DesktopMacosThreadDetailsSectionSchema.Type;
+
+export const DesktopMacosThreadDetailsOverlaySchema = Schema.Struct({
+  visible: Schema.Boolean,
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  cornerRadius: Schema.Number,
+  sections: Schema.Array(DesktopMacosThreadDetailsSectionSchema),
+});
+export type DesktopMacosThreadDetailsOverlay = typeof DesktopMacosThreadDetailsOverlaySchema.Type;
+
+export type DesktopMacosNativeUiEvent =
+  | { readonly type: "preferences-changed"; readonly preferences: DesktopMacosNativeUiPreferences }
+  | { readonly type: "open-thread"; readonly threadId: string }
+  | { readonly type: "open-settings" }
+  | { readonly type: "reveal-window" }
+  | { readonly type: "new-thread" }
+  | { readonly type: "hud-action"; readonly actionId: string }
+  | { readonly type: "color-changed"; readonly hex: string }
+  | { readonly type: "titlebar-control-action"; readonly id: string }
+  | { readonly type: "thread-details-action"; readonly actionId: string }
+  | { readonly type: "thread-details-context-menu"; readonly x: number; readonly y: number };
 
 /** Renderer callback invoked by Electron with a fresh user gesture before display-media capture. */
 export const DESKTOP_PREVIEW_RECORDING_CAPTURE_TRIGGER = "__t3DesktopPreviewRecordingCapture";

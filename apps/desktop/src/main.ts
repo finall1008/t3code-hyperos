@@ -86,6 +86,7 @@ import * as PreviewPasskeys from "./preview/Passkeys.ts";
 import * as DesktopTray from "./window/DesktopTray.ts";
 import * as DesktopWindow from "./window/DesktopWindow.ts";
 import * as MacosLiquidGlass from "./window/MacosLiquidGlass.ts";
+import * as MacosNativeUi from "./window/MacosNativeUi.ts";
 import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
@@ -168,6 +169,7 @@ const layerDesktopFoundation = Layer.mergeAll(
   DesktopRendererHistory.layer,
   AppleSpeech.layer,
   MacosLiquidGlass.layer,
+  MacosNativeUi.layer,
 ).pipe(Layer.provideMerge(layerDesktopEnvironment));
 
 const layerDesktopSsh = layerDesktopSshEnvironment.pipe(

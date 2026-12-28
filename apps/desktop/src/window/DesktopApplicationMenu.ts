@@ -23,6 +23,7 @@ import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { pickCustomFrontend } from "./DesktopFrontendPicker.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
+import * as MacosNativeUi from "./MacosNativeUi.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
   "DesktopApplicationMenuActionError",
@@ -209,6 +210,7 @@ export const make = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronApp = yield* ElectronApp.ElectronApp;
   const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
+  const macosNativeUi = yield* Effect.serviceOption(MacosNativeUi.MacosNativeUi);
   const context = yield* Effect.context<DesktopApplicationMenuRuntimeServices>();
   const runPromise = Effect.runPromiseWith(context);
   const runFork = Effect.runForkWith(context);
@@ -244,6 +246,17 @@ export const make = Effect.gen(function* () {
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
+    };
+    const liquidGlassControlCenterClick = () => {
+      runMenuEffect(
+        "open-liquid-glass-control-center",
+        Effect.gen(function* () {
+          if (Option.isNone(macosNativeUi)) return;
+          const electronWindow = yield* ElectronWindow.ElectronWindow;
+          const window = Option.getOrNull(yield* electronWindow.focusedMainOrFirst);
+          yield* macosNativeUi.value.openControlCenter(window);
+        }),
+      );
     };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
@@ -282,6 +295,11 @@ export const make = Effect.gen(function* () {
             label: m(msg("Settings...")),
             accelerator: "CmdOrCtrl+,",
             click: settingsClick,
+          },
+          {
+            label: m(msg("Liquid Glass Control Center...")),
+            accelerator: "CmdOrCtrl+Shift+,",
+            click: liquidGlassControlCenterClick,
           },
           { type: "separator" },
           { role: "services", label: m(msg({ context: "macOS app menu item" })`Services`) },

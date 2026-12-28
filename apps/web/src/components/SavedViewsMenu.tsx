@@ -2,6 +2,7 @@ import { T, useGT, useMessages, select } from "gt-react";
 import { BookmarkIcon, CheckIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useId, useState } from "react";
 import type * as Schema from "effect/Schema";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import {
   SAVED_VIEW_NAME_MAX_LENGTH,
   savedViewNameError,
@@ -9,6 +10,8 @@ import {
 } from "@t3tools/client-runtime/saved-views";
 
 import { getLocalStorageItem, useLocalStorage } from "../hooks/useLocalStorage";
+import { showMacosNativeMenu } from "../lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "../lib/macosNativeUi";
 import { randomUUID } from "../lib/utils";
 import { Button } from "./ui/button";
 import {
@@ -144,12 +147,100 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
     setEditor(null);
   }
 
+  const useNativeSavedViewsMenu = useShouldUseMacosNativeDropdownMenu();
+  const openNativeSavedViewsMenu = async (
+    anchor: HTMLElement | null,
+    source?: ContextMenuSource,
+  ) => {
+    const items: ContextMenuItem<string>[] = views.map((view) => ({
+      id: `view:${view.id}`,
+      label: view.name,
+      checked: selectedView?.id === view.id && !modified,
+      icon: "bookmark",
+    }));
+
+    items.push({
+      id: "save-new",
+      label: gt`Save current view…`,
+      icon: "plus",
+      ...(views.length > 0 ? { separatorBefore: true } : {}),
+    });
+
+    if (selectedView) {
+      if (modified) {
+        items.push({
+          id: "update-selected",
+          label: gt`Update saved view`,
+          icon: "check",
+        });
+      }
+      items.push(
+        {
+          id: "rename-selected",
+          label: gt`Rename view…`,
+          icon: "pencil",
+        },
+        {
+          id: "delete-selected",
+          label: gt`Delete view`,
+          destructive: true,
+        },
+      );
+    }
+
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected) return;
+    if (selected.startsWith("view:")) {
+      const viewId = selected.slice("view:".length);
+      const view = views.find((candidate) => candidate.id === viewId);
+      if (view) {
+        setSelectedId(view.id);
+        onApply(kind.normalize(view.preferences));
+      }
+      return;
+    }
+    if (selected === "save-new") {
+      setEditor({ name: messages(kind.suggestedName(preferences)) });
+      return;
+    }
+    if (!selectedView) return;
+    if (selected === "update-selected") {
+      persist((current) =>
+        current.map((view) =>
+          view.id === selectedView.id
+            ? { ...view, preferences: kind.normalize(preferences) }
+            : view,
+        ),
+      );
+      return;
+    }
+    if (selected === "rename-selected") {
+      setEditor({ id: selectedView.id, name: selectedView.name });
+      return;
+    }
+    if (selected === "delete-selected") {
+      if (persist((current) => current.filter((view) => view.id !== selectedView.id))) {
+        setSelectedId(null);
+      }
+    }
+  };
+
   return (
     <>
-      <Menu>
+      {useNativeSavedViewsMenu ? (
         <SharedTooltipTrigger
           render={
-            <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
+            <Button
+              variant="outline"
+              aria-label={savedViewsLabel}
+              aria-haspopup="menu"
+              onClick={(event) =>
+                void openNativeSavedViewsMenu(
+                  event.currentTarget,
+                  event.detail === 0 ? "keyboard" : "mouse",
+                )
+              }
+            />
           }
           label={
             selectedView ? (
@@ -169,67 +260,96 @@ export function SavedViewsMenu<Preferences extends Stored, Stored, Encoded>({
           {modified ? <span aria-label={gt`Modified view`}>*</span> : null}
           <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
         </SharedTooltipTrigger>
-        <MenuPopup align="start">
-          {views.map((view) => (
-            <SharedTooltipTrigger
-              key={view.id}
-              render={
-                <MenuItem
-                  onClick={() => {
-                    setSelectedId(view.id);
-                    onApply(kind.normalize(view.preferences));
-                  }}
-                />
-              }
-              label={<span dir={textDirection(view.name)}>{view.name}</span>}
-              side="right"
-            >
-              {selectedView?.id === view.id && !modified ? (
-                <CheckIcon aria-hidden />
+      ) : (
+        <Menu>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger render={<Button variant="outline" />} aria-label={savedViewsLabel} />
+            }
+            label={
+              selectedView ? (
+                <span dir={textDirection(selectedView.name)}>{selectedView.name}</span>
               ) : (
-                <BookmarkIcon aria-hidden />
-              )}
-              <MenuItemLabel dir={textDirection(view.name)}>{view.name}</MenuItemLabel>
-            </SharedTooltipTrigger>
-          ))}
-          {views.length > 0 ? <MenuSeparator /> : null}
-          <MenuItem onClick={() => setEditor({ name: messages(kind.suggestedName(preferences)) })}>
-            <PlusIcon aria-hidden />
-            <T>Save current view…</T>
-          </MenuItem>
-          {selectedView ? (
-            <>
-              {modified ? (
-                <MenuItem
-                  onClick={() =>
-                    persist((current) =>
-                      current.map((view) =>
-                        view.id === selectedView.id
-                          ? { ...view, preferences: kind.normalize(preferences) }
-                          : view,
-                      ),
-                    )
-                  }
-                >
-                  <T>Update saved view</T>
-                </MenuItem>
-              ) : null}
-              <MenuItem onClick={() => setEditor({ id: selectedView.id, name: selectedView.name })}>
-                <T>Rename view…</T>
-              </MenuItem>
-              <MenuItem
-                variant="destructive"
-                onClick={() => {
-                  if (persist((current) => current.filter((view) => view.id !== selectedView.id)))
-                    setSelectedId(null);
-                }}
+                savedViewsLabel
+              )
+            }
+          >
+            <BookmarkIcon aria-hidden className="size-4" />
+            <span
+              className="max-w-40 truncate"
+              dir={selectedView ? textDirection(selectedView.name) : undefined}
+            >
+              {selectedView?.name ?? gt({ context: "saved filter views menu" })`Views`}
+            </span>
+            {modified ? <span aria-label={gt`Modified view`}>*</span> : null}
+            <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
+          </SharedTooltipTrigger>
+          <MenuPopup align="start">
+            {views.map((view) => (
+              <SharedTooltipTrigger
+                key={view.id}
+                render={
+                  <MenuItem
+                    onClick={() => {
+                      setSelectedId(view.id);
+                      onApply(kind.normalize(view.preferences));
+                    }}
+                  />
+                }
+                label={<span dir={textDirection(view.name)}>{view.name}</span>}
+                side="right"
               >
-                <T>Delete view</T>
-              </MenuItem>
-            </>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+                {selectedView?.id === view.id && !modified ? (
+                  <CheckIcon aria-hidden />
+                ) : (
+                  <BookmarkIcon aria-hidden />
+                )}
+                <MenuItemLabel dir={textDirection(view.name)}>{view.name}</MenuItemLabel>
+              </SharedTooltipTrigger>
+            ))}
+            {views.length > 0 ? <MenuSeparator /> : null}
+            <MenuItem
+              onClick={() => setEditor({ name: messages(kind.suggestedName(preferences)) })}
+            >
+              <PlusIcon aria-hidden />
+              <T>Save current view…</T>
+            </MenuItem>
+            {selectedView ? (
+              <>
+                {modified ? (
+                  <MenuItem
+                    onClick={() =>
+                      persist((current) =>
+                        current.map((view) =>
+                          view.id === selectedView.id
+                            ? { ...view, preferences: kind.normalize(preferences) }
+                            : view,
+                        ),
+                      )
+                    }
+                  >
+                    <T>Update saved view</T>
+                  </MenuItem>
+                ) : null}
+                <MenuItem
+                  onClick={() => setEditor({ id: selectedView.id, name: selectedView.name })}
+                >
+                  <T>Rename view…</T>
+                </MenuItem>
+                <MenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    if (persist((current) => current.filter((view) => view.id !== selectedView.id)))
+                      setSelectedId(null);
+                  }}
+                >
+                  <T>Delete view</T>
+                </MenuItem>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      )}
       <Dialog
         open={editor !== null}
         onOpenChange={(open) => {

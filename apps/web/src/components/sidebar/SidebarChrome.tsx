@@ -3,12 +3,25 @@ import {
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
+  SlidersHorizontalIcon,
   GiftIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { memo, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import {
+  scopeProjectRef,
+  scopeThreadRef,
+  scopedThreadKey,
+} from "@t3tools/client-runtime/environment";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import type {
+  DesktopMacosMenuBarState,
+  DesktopMacosMenuBarThreadItem,
+} from "@t3tools/contracts/ipc";
 
 import { useAtomValue } from "@effect/atom-react";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -24,7 +37,9 @@ import { hasMcpFailuresAtom } from "../../state/presentation";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useWrappedUnopened } from "../../state/wrappedNotice";
 import { cn } from "../../lib/utils";
-import { isMacosLiquidGlassEnabled } from "../../lib/macosLiquidGlass";
+import { isMacosLiquidGlassEnabled, triggerMacosHaptic } from "../../lib/macosLiquidGlass";
+import { isMacosNativeUiAvailable, useMacosNativeUiPreferences } from "../../lib/macosNativeUi";
+import { useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import { T3Wordmark } from "../T3Wordmark";
 import {
@@ -276,10 +291,17 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/wrapped" });
   };
 
+  const handleControlCenterClick = () => {
+    triggerMacosHaptic("generic");
+    void window.desktopBridge?.macosNativeUi?.openControlCenter().catch(() => undefined);
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
   };
+
+  const showMacosControlCenter = isMacosNativeUiAvailable();
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
@@ -331,6 +353,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          {showMacosControlCenter ? (
+            <SidebarUtilityItem
+              icon={<SlidersHorizontalIcon />}
+              label={gt`Liquid Glass & Native UI`}
+              onClick={handleControlCenterClick}
+            />
+          ) : null}
           <SidebarUtilityItem
             icon={
               <>
@@ -355,6 +384,116 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
+const MACOS_MENU_BAR_MAX_THREADS = 8;
+const MACOS_MENU_BAR_DEBOUNCE_MS = 350;
+
+const MacosMenuBarSync = memo(function MacosMenuBarSync() {
+  const { nativeMenuBarItem } = useMacosNativeUiPreferences();
+  const threads = useVisibleThreadShells(nativeMenuBarItem);
+  const projects = useProjects();
+  const messages = useMessages();
+  const lastPayloadRef = useRef<string>("");
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes debounced live thread counts and recent threads to the native macOS Menu Bar status item
+  useEffect(() => {
+    const updateMenuBarState = window.desktopBridge?.macosNativeUi?.updateMenuBarState;
+    if (!updateMenuBarState) return;
+
+    const timer = window.setTimeout(() => {
+      let state: DesktopMacosMenuBarState;
+      if (!nativeMenuBarItem) {
+        state = {
+          enabled: false,
+          runningCount: 0,
+          waitingCount: 0,
+          snoozedCount: 0,
+          threads: [],
+        };
+      } else {
+        const nowMs = Date.now();
+        const projectNameByKey = new Map<string, string>();
+        for (const project of projects) {
+          const ref = scopeProjectRef(project.environmentId, project.id);
+          projectNameByKey.set(`${ref.environmentId}:${ref.projectId}`, project.title);
+        }
+
+        let runningCount = 0;
+        let waitingCount = 0;
+        let snoozedCount = 0;
+        const activeThreads: Array<{
+          readonly item: DesktopMacosMenuBarThreadItem;
+          readonly activityMs: number;
+        }> = [];
+
+        for (const thread of threads) {
+          if (thread.archivedAt !== null || thread.deletedAt !== null) continue;
+          const snoozedMs = thread.snoozedUntil ? Date.parse(thread.snoozedUntil) : Number.NaN;
+          const isSnoozed = Number.isFinite(snoozedMs) && snoozedMs > nowMs;
+          let status: DesktopMacosMenuBarThreadItem["status"];
+          if (isSnoozed) {
+            snoozedCount += 1;
+            status = "snoozed";
+          } else {
+            const listStatus = resolveThreadListStatus(thread);
+            if (listStatus === "preparing" || listStatus === "working") {
+              runningCount += 1;
+              status = "running";
+            } else if (
+              listStatus === "waiting" ||
+              listStatus === "approval" ||
+              listStatus === "input" ||
+              listStatus === "action" ||
+              listStatus === "request"
+            ) {
+              waitingCount += 1;
+              status = "waiting";
+            } else if (listStatus === "ready" && thread.latestRun?.status === "completed") {
+              status = "completed";
+            } else {
+              status = "idle";
+            }
+          }
+
+          const activityTimestamp = resolveThreadActivityTimestamp(thread);
+          const activityMs = activityTimestamp ? Date.parse(activityTimestamp) : 0;
+          const projectName = projectNameByKey.get(`${thread.environmentId}:${thread.projectId}`);
+          const updatedLabel = activityTimestamp
+            ? formatCompactRelativeTime(activityTimestamp, messages, nowMs)
+            : undefined;
+          activeThreads.push({
+            activityMs: Number.isFinite(activityMs) ? activityMs : 0,
+            item: {
+              id: scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+              title: thread.title,
+              ...(projectName ? { projectName } : {}),
+              status,
+              ...(updatedLabel ? { updatedLabel } : {}),
+            },
+          });
+        }
+
+        activeThreads.sort((left, right) => right.activityMs - left.activityMs);
+        state = {
+          enabled: true,
+          runningCount,
+          waitingCount,
+          snoozedCount,
+          threads: activeThreads.slice(0, MACOS_MENU_BAR_MAX_THREADS).map((entry) => entry.item),
+        };
+      }
+
+      const serialized = JSON.stringify(state);
+      if (serialized === lastPayloadRef.current) return;
+      lastPayloadRef.current = serialized;
+      void updateMenuBarState(state).catch(() => undefined);
+    }, MACOS_MENU_BAR_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [messages, nativeMenuBarItem, projects, threads]);
+
+  return null;
+});
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
 }: {
@@ -362,6 +501,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
 }) {
   return (
     <SidebarFooter className="@container">
+      {isMacosNativeUiAvailable() ? <MacosMenuBarSync /> : null}
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarProviderUpdatePill />

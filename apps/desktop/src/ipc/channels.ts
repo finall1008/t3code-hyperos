@@ -33,6 +33,31 @@ export const MACOS_GLASS_GET_CAPABILITIES_CHANNEL = "desktop:macos-glass-get-cap
 export const MACOS_GLASS_UPDATE_SIDEBAR_RECT_CHANNEL = "desktop:macos-glass-update-sidebar-rect";
 export const MACOS_GLASS_SET_BACKDROP_APPEARANCE_CHANNEL =
   "desktop:macos-glass-set-backdrop-appearance";
+export const MACOS_GLASS_SET_CONFIG_CHANNEL = "desktop:macos-glass-set-config";
+export const MACOS_GLASS_GET_SYSTEM_PALETTE_CHANNEL = "desktop:macos-glass-get-system-palette";
+export const MACOS_GLASS_SYSTEM_PALETTE_CHANGED_CHANNEL =
+  "desktop:macos-glass-system-palette-changed";
+export const MACOS_GLASS_PERFORM_HAPTIC_CHANNEL = "desktop:macos-glass-perform-haptic";
+
+export const MACOS_NATIVE_UI_GET_CAPABILITIES_CHANNEL = "desktop:macos-native-ui-get-capabilities";
+export const MACOS_NATIVE_UI_GET_PREFERENCES_CHANNEL = "desktop:macos-native-ui-get-preferences";
+export const MACOS_NATIVE_UI_SET_PREFERENCES_CHANNEL = "desktop:macos-native-ui-set-preferences";
+export const MACOS_NATIVE_UI_OPEN_CONTROL_CENTER_CHANNEL =
+  "desktop:macos-native-ui-open-control-center";
+export const MACOS_NATIVE_UI_SHOW_CUSTOM_SNOOZE_CHANNEL =
+  "desktop:macos-native-ui-show-custom-snooze";
+export const MACOS_NATIVE_UI_SHOW_HUD_TOAST_CHANNEL = "desktop:macos-native-ui-show-hud-toast";
+export const MACOS_NATIVE_UI_PICK_COLOR_CHANNEL = "desktop:macos-native-ui-pick-color";
+export const MACOS_NATIVE_UI_SHOW_QUICK_LOOK_CHANNEL = "desktop:macos-native-ui-show-quick-look";
+export const MACOS_NATIVE_UI_SHOW_SHARE_PICKER_CHANNEL =
+  "desktop:macos-native-ui-show-share-picker";
+export const MACOS_NATIVE_UI_UPDATE_MENU_BAR_STATE_CHANNEL =
+  "desktop:macos-native-ui-update-menu-bar-state";
+export const MACOS_NATIVE_UI_UPDATE_TITLEBAR_CONTROLS_OVERLAY_CHANNEL =
+  "desktop:macos-native-ui-update-titlebar-controls-overlay";
+export const MACOS_NATIVE_UI_UPDATE_THREAD_DETAILS_OVERLAY_CHANNEL =
+  "desktop:macos-native-ui-update-thread-details-overlay";
+export const MACOS_NATIVE_UI_EVENT_CHANNEL = "desktop:macos-native-ui-event";
 export const WINDOW_HIDDEN_STATE_CHANNEL = "desktop:window-hidden-state";
 export const SYNC_HTML_FULLSCREEN_CHANNEL = "desktop:sync-html-fullscreen";
 export const DESKTOP_APP_ACTIVATION_READY_CHANNEL = "desktop:app-activation-ready";

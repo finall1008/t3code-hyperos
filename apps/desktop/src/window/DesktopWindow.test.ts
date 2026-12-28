@@ -56,6 +56,7 @@ import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import * as MacosLiquidGlass from "./MacosLiquidGlass.ts";
+import * as MacosNativeUi from "./MacosNativeUi.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
 import {
   PASSKEY_BRIDGE_ARGUMENT,
@@ -389,6 +390,7 @@ function layerTest(input: {
         layerElectronTheme,
         layerElectronWindow,
         MacosLiquidGlass.noopLayer,
+        MacosNativeUi.noopLayer,
         Layer.succeed(DesktopPrimaryPaste.DesktopPrimaryPaste, {
           enabled: input.primaryPasteEnabled ?? true,
         }),

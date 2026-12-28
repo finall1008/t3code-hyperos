@@ -24,6 +24,7 @@ import { useMessages, msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
+import { isMacosNativeUiAvailable } from "../../lib/macosNativeUi";
 import { readLocalApi } from "../../localApi";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
@@ -185,7 +186,7 @@ export function MediaActions({
         typeof navigator !== "undefined" &&
         Boolean(focusedClipboard()?.write) &&
         typeof ClipboardItem !== "undefined";
-      const items: ContextMenuItem<MediaActionId>[] = [];
+      const items: ContextMenuItem<MediaActionId | "quick-look" | "share">[] = [];
       if (reference?.kind === "file") {
         items.push({ id: "copy-full-path", label: m(msg("Copy full path")) });
         if (reference.relativePath)
@@ -214,9 +215,44 @@ export function MediaActions({
       if (canCopyFile) {
         items.push({ id: "copy-file", label: m(msg("Copy file")), disabled: unavailable });
       }
+      const nativeUiBridge = isMacosNativeUiAvailable()
+        ? window.desktopBridge?.macosNativeUi
+        : undefined;
+      if (nativeUiBridge && reference?.kind === "file" && reference.path) {
+        items.push({
+          id: "quick-look",
+          label: m(msg("Quick Look")),
+          icon: "eye",
+          separatorBefore: true,
+        });
+        items.push({
+          id: "share",
+          label: m(msg("Share…")),
+          icon: "share",
+        });
+      } else if (nativeUiBridge && reference?.kind === "url" && reference.url) {
+        items.push({
+          id: "share",
+          label: m(msg("Share…")),
+          icon: "share",
+          separatorBefore: true,
+        });
+      }
 
       const action = await api.contextMenu.show(items, position, menuSource);
       if (!action) return;
+      if (action === "quick-look" && reference?.kind === "file" && reference.path) {
+        await nativeUiBridge?.showQuickLook({ paths: [reference.path] });
+        return;
+      }
+      if (action === "share") {
+        if (reference?.kind === "file" && reference.path) {
+          await nativeUiBridge?.showSharePicker({ filePaths: [reference.path], position });
+        } else if (reference?.kind === "url" && reference.url) {
+          await nativeUiBridge?.showSharePicker({ url: reference.url, position });
+        }
+        return;
+      }
       failureTitle =
         action === "copy-full-path"
           ? m(msg("Could not copy full path"))

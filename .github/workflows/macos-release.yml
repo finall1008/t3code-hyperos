@@ -65,7 +65,7 @@ jobs:
           enable-network: "false"
           command: |
             set -euo pipefail
-            mkdir -p native/apple-speech/build/arm64 native/macos-liquid-glass/build/arm64 .tmp-mac-icons
+            mkdir -p native/apple-speech/build/arm64 native/macos-liquid-glass/build/arm64 native/macos-native-ui/build/arm64 .tmp-mac-icons
             xcrun swiftc -O -swift-version 5 -parse-as-library \
               -target arm64-apple-macos26.0 \
               native/apple-speech/AppleSpeech.swift \
@@ -77,6 +77,13 @@ jobs:
               -install_name @rpath/libt3_macos_liquid_glass.dylib \
               native/macos-liquid-glass/MacosLiquidGlass.m \
               -o native/macos-liquid-glass/build/arm64/libt3_macos_liquid_glass.dylib
+            xcrun swiftc -O -swift-version 5 -emit-library -parse-as-library \
+              -target arm64-apple-macos14.0 \
+              -Xlinker -install_name -Xlinker @rpath/libt3_macos_native_ui.dylib \
+              -framework AppKit -framework SwiftUI -framework QuartzCore \
+              -framework QuickLookUI -framework UniformTypeIdentifiers \
+              native/macos-native-ui/*.swift \
+              -o native/macos-native-ui/build/arm64/libt3_macos_native_ui.dylib
             if xcrun --find actool >/dev/null 2>&1 && [ -d assets/prod/app-icon.icon ]; then
               xcrun actool assets/prod/app-icon.icon \
                 --compile .tmp-mac-icons \

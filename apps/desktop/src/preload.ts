@@ -1,5 +1,7 @@
 import type {
   DesktopBridge,
+  DesktopMacosNativeUiEvent,
+  DesktopMacosSystemPalette,
   DesktopPreviewAnnotationVoiceEvent,
   DesktopPreviewFindResultEvent,
   DesktopPreviewOpenLinkEvent,
@@ -31,6 +33,37 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
     SNAP_SHOT_EVENT_TYPES.has(type) &&
     (id === undefined || typeof id === "string")
   );
+}
+
+function isMacosNativeUiEvent(value: unknown): value is DesktopMacosNativeUiEvent {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  switch (record.type) {
+    case "preferences-changed":
+      return typeof record.preferences === "object" && record.preferences !== null;
+    case "open-thread":
+      return typeof record.threadId === "string" && record.threadId.length > 0;
+    case "open-settings":
+    case "reveal-window":
+    case "new-thread":
+      return true;
+    case "hud-action":
+    case "thread-details-action":
+      return typeof record.actionId === "string" && record.actionId.length > 0;
+    case "color-changed":
+      return typeof record.hex === "string" && record.hex.length > 0;
+    case "titlebar-control-action":
+      return typeof record.id === "string" && record.id.length > 0;
+    case "thread-details-context-menu":
+      return (
+        typeof record.x === "number" &&
+        Number.isFinite(record.x) &&
+        typeof record.y === "number" &&
+        Number.isFinite(record.y)
+      );
+    default:
+      return false;
+  }
 }
 
 exposeClerkBridge({ passkeys: true });
@@ -330,6 +363,77 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       ipcRenderer.invoke(IpcChannels.MACOS_GLASS_UPDATE_SIDEBAR_RECT_CHANNEL, rect),
     setBackdropAppearance: (appearance) =>
       ipcRenderer.invoke(IpcChannels.MACOS_GLASS_SET_BACKDROP_APPEARANCE_CHANNEL, appearance),
+    setConfig: (config) => ipcRenderer.invoke(IpcChannels.MACOS_GLASS_SET_CONFIG_CHANNEL, config),
+    getSystemPalette: () => {
+      const palette: unknown = ipcRenderer.sendSync(
+        IpcChannels.MACOS_GLASS_GET_SYSTEM_PALETTE_CHANNEL,
+      );
+      return typeof palette === "object" && palette !== null
+        ? (palette as DesktopMacosSystemPalette)
+        : null;
+    },
+    onSystemPaletteChange: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, palette: unknown) => {
+        if (typeof palette !== "object" || palette === null) return;
+        listener(palette as DesktopMacosSystemPalette);
+      };
+      ipcRenderer.on(IpcChannels.MACOS_GLASS_SYSTEM_PALETTE_CHANGED_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(
+          IpcChannels.MACOS_GLASS_SYSTEM_PALETTE_CHANGED_CHANNEL,
+          wrappedListener,
+        );
+      };
+    },
+    performHaptic: (pattern) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_GLASS_PERFORM_HAPTIC_CHANNEL, pattern),
+  },
+  macosNativeUi: {
+    getCapabilities: () =>
+      ipcRenderer.sendSync(IpcChannels.MACOS_NATIVE_UI_GET_CAPABILITIES_CHANNEL) ?? {
+        available: false,
+        swiftUi: false,
+        liquidGlass: false,
+        interactiveGlass: false,
+        quickLook: false,
+        colorSampler: false,
+        statusItem: false,
+        haptics: false,
+        osVersion: "",
+      },
+    getPreferences: () => ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_GET_PREFERENCES_CHANNEL),
+    setPreferences: (preferences) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_SET_PREFERENCES_CHANNEL, preferences),
+    openControlCenter: (tab) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_OPEN_CONTROL_CENTER_CHANNEL, tab),
+    showCustomSnooze: (input) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_SHOW_CUSTOM_SNOOZE_CHANNEL, input),
+    showHudToast: (input) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_SHOW_HUD_TOAST_CHANNEL, input),
+    pickColor: (input) => ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_PICK_COLOR_CHANNEL, input),
+    showQuickLook: (input) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_SHOW_QUICK_LOOK_CHANNEL, input),
+    showSharePicker: (input) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_SHOW_SHARE_PICKER_CHANNEL, input),
+    updateMenuBarState: (state) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_UPDATE_MENU_BAR_STATE_CHANNEL, state),
+    updateTitlebarControlsOverlay: (state) =>
+      ipcRenderer.invoke(
+        IpcChannels.MACOS_NATIVE_UI_UPDATE_TITLEBAR_CONTROLS_OVERLAY_CHANNEL,
+        state,
+      ),
+    updateThreadDetailsOverlay: (state) =>
+      ipcRenderer.invoke(IpcChannels.MACOS_NATIVE_UI_UPDATE_THREAD_DETAILS_OVERLAY_CHANNEL, state),
+    onEvent: (listener) => {
+      const wrappedListener = (_event: Electron.IpcRendererEvent, event: unknown) => {
+        if (!isMacosNativeUiEvent(event)) return;
+        listener(event);
+      };
+      ipcRenderer.on(IpcChannels.MACOS_NATIVE_UI_EVENT_CHANNEL, wrappedListener);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.MACOS_NATIVE_UI_EVENT_CHANNEL, wrappedListener);
+      };
+    },
   },
   openSystemSettings: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.OPEN_SYSTEM_SETTINGS_CHANNEL, pane),

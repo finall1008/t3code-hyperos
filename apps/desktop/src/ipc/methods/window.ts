@@ -5,8 +5,24 @@ import {
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMacosBackdropAppearanceSchema,
+  DesktopMacosColorPickerInputSchema,
+  DesktopMacosCustomSnoozeInputSchema,
+  DesktopMacosCustomSnoozeResultSchema,
   DesktopMacosGlassCapabilitiesSchema,
+  DesktopMacosGlassConfigSchema,
+  DesktopMacosGlassMaterialSchema,
+  DesktopMacosHapticPatternSchema,
+  DesktopMacosHudToastInputSchema,
+  DesktopMacosMenuBarStateSchema,
+  DesktopMacosNativeUiCapabilitiesSchema,
+  DesktopMacosNativeUiPreferencesSchema,
+  DesktopMacosQuickLookInputSchema,
+  DesktopMacosShareInputSchema,
   DesktopMacosSidebarGlassRectSchema,
+  DesktopMacosSidebarStyleSchema,
+  DesktopMacosSystemPaletteSchema,
+  DesktopMacosThreadDetailsOverlaySchema,
+  DesktopMacosTitlebarControlsOverlaySchema,
   DesktopMediaReadSchema,
   DesktopThemeSchema,
   PickedThemeFileSchema,
@@ -53,6 +69,7 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as WslImagePaste from "../../window/WslImagePaste.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as MacosLiquidGlass from "../../window/MacosLiquidGlass.ts";
+import * as MacosNativeUi from "../../window/MacosNativeUi.ts";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import * as MacPermissions from "../../permissions/MacPermissions.ts";
@@ -435,9 +452,30 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.showContextMenu")(function* (input) {
     const electronMenu = yield* ElectronMenu.ElectronMenu;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
     const window = yield* electronWindow.focusedMainOrFirst;
     if (Option.isNone(window)) {
       return null;
+    }
+
+    if (environment.platform === "darwin" && macosNativeUi.capabilities.available) {
+      const preferences = yield* macosNativeUi.getPreferences;
+      if (preferences.nativeContextMenus || preferences.nativeDropdownMenus) {
+        const nativeSelection = yield* macosNativeUi
+          .showNativeMenu(window.value, {
+            items: input.items,
+            ...(input.position !== undefined ? { position: input.position } : {}),
+            ...(input.source !== undefined ? { source: input.source } : {}),
+          })
+          .pipe(
+            Effect.map((selected) => ({ ok: true as const, selected })),
+            Effect.orElseSucceed(() => ({ ok: false as const })),
+          );
+        if (nativeSelection.ok) {
+          return Option.getOrNull(nativeSelection.selected);
+        }
+      }
     }
 
     const selectedItemId = yield* electronMenu.showContextMenu({
@@ -812,12 +850,42 @@ export const confirmDialog = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.confirmDialog")(function* (input) {
     const dialog = yield* ElectronDialog.ElectronDialog;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
     const owner = Option.getOrUndefined(yield* electronWindow.focusedMainOrFirst);
     const destructive = input.options?.variant === "destructive";
     const defaultToConfirm = !destructive && input.options?.initialFocus === "confirm";
     const lines = input.message.split("\n");
     const primaryMessage = lines[0]?.trim() || input.message;
     const detail = lines.slice(1).join("\n").trim();
+
+    if (
+      environment.platform === "darwin" &&
+      macosNativeUi.capabilities.available &&
+      owner !== undefined &&
+      !owner.isDestroyed()
+    ) {
+      const preferences = yield* macosNativeUi.getPreferences;
+      if (preferences.nativeConfirmSheets) {
+        const nativeResult = yield* macosNativeUi
+          .showAlertSheet(owner, {
+            message: primaryMessage,
+            ...(detail.length > 0 ? { detail } : {}),
+            destructive,
+            initialFocus: defaultToConfirm ? "confirm" : "cancel",
+            confirmLabel: m(msg("Confirm")),
+            cancelLabel: m(msg("Cancel")),
+          })
+          .pipe(
+            Effect.map((confirmed) => ({ ok: true as const, confirmed })),
+            Effect.orElseSucceed(() => ({ ok: false as const })),
+          );
+        if (nativeResult.ok) {
+          return nativeResult.confirmed;
+        }
+      }
+    }
+
     const result = yield* dialog.showMessageBox(
       {
         type: destructive ? "warning" : "question",
@@ -862,11 +930,206 @@ export const macosGlassSetBackdropAppearance = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.macosGlassSetBackdropAppearance")(function* (appearance) {
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const macosGlass = yield* MacosLiquidGlass.MacosLiquidGlass;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
     const window = yield* electronWindow.main;
     if (Option.isNone(window) || window.value.isDestroyed()) return;
     yield* macosGlass.setAppearance(window.value, {
       isDark: appearance.isDark,
       backdropRgb: MacosLiquidGlass.parseBackdropRgb(appearance.backdropColor, appearance.isDark),
     });
+    yield* macosNativeUi.setAppearance(appearance.isDark);
+  }),
+});
+
+export const macosGlassSetConfig = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_GLASS_SET_CONFIG_CHANNEL,
+  payload: DesktopMacosGlassConfigSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.macosGlassSetConfig")(function* (config) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosGlass = yield* MacosLiquidGlass.MacosLiquidGlass;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* macosGlass.setConfig(window.value, config);
+  }),
+});
+
+export const macosGlassGetSystemPalette = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.MACOS_GLASS_GET_SYSTEM_PALETTE_CHANNEL,
+  result: Schema.NullOr(DesktopMacosSystemPaletteSchema),
+  handler: Effect.fn("desktop.ipc.window.macosGlassGetSystemPalette")(function* () {
+    return (yield* MacosLiquidGlass.MacosLiquidGlass).getSystemPalette();
+  }),
+});
+
+export const macosGlassPerformHaptic = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_GLASS_PERFORM_HAPTIC_CHANNEL,
+  payload: DesktopMacosHapticPatternSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.macosGlassPerformHaptic")(function* (pattern) {
+    const macosGlass = yield* MacosLiquidGlass.MacosLiquidGlass;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const preferences = yield* macosNativeUi.getPreferences;
+    if (!preferences.hapticsEnabled) return;
+    yield* macosGlass.performHaptic(pattern);
+  }),
+});
+
+const DesktopMacosNativeUiPreferencesPatchSchema = Schema.Struct({
+  glassMaterial: Schema.optionalKey(DesktopMacosGlassMaterialSchema),
+  sidebarStyle: Schema.optionalKey(DesktopMacosSidebarStyleSchema),
+  tintStrength: Schema.optionalKey(Schema.Number),
+  cornerRadius: Schema.optionalKey(Schema.Number),
+  interactiveGlass: Schema.optionalKey(Schema.Boolean),
+  nativeContextMenus: Schema.optionalKey(Schema.Boolean),
+  nativeDropdownMenus: Schema.optionalKey(Schema.Boolean),
+  nativeConfirmSheets: Schema.optionalKey(Schema.Boolean),
+  nativeCustomSnooze: Schema.optionalKey(Schema.Boolean),
+  nativeHudToasts: Schema.optionalKey(Schema.Boolean),
+  nativeMenuBarItem: Schema.optionalKey(Schema.Boolean),
+  hapticsEnabled: Schema.optionalKey(Schema.Boolean),
+  nativeTitlebarControls: Schema.optionalKey(Schema.Boolean),
+  nativeThreadDetailsCard: Schema.optionalKey(Schema.Boolean),
+  composerLiquidGlass: Schema.optionalKey(Schema.Boolean),
+});
+
+const MacosControlCenterTabSchema = Schema.Literals(["appearance", "interactions", "inventory"]);
+
+export const macosNativeUiGetCapabilities = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_GET_CAPABILITIES_CHANNEL,
+  result: DesktopMacosNativeUiCapabilitiesSchema,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiGetCapabilities")(function* () {
+    return (yield* MacosNativeUi.MacosNativeUi).capabilities;
+  }),
+});
+
+export const macosNativeUiGetPreferences = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_GET_PREFERENCES_CHANNEL,
+  payload: Schema.Void,
+  result: DesktopMacosNativeUiPreferencesSchema,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiGetPreferences")(function* () {
+    return yield* (yield* MacosNativeUi.MacosNativeUi).getPreferences;
+  }),
+});
+
+export const macosNativeUiSetPreferences = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_SET_PREFERENCES_CHANNEL,
+  payload: DesktopMacosNativeUiPreferencesPatchSchema,
+  result: DesktopMacosNativeUiPreferencesSchema,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiSetPreferences")(function* (partial) {
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    return yield* macosNativeUi.setPreferences(partial);
+  }),
+});
+
+export const macosNativeUiOpenControlCenter = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_OPEN_CONTROL_CENTER_CHANNEL,
+  payload: Schema.UndefinedOr(MacosControlCenterTabSchema),
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiOpenControlCenter")(function* (tab) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = Option.getOrNull(yield* electronWindow.focusedMainOrFirst);
+    yield* macosNativeUi.openControlCenter(window, tab);
+  }),
+});
+
+export const macosNativeUiShowCustomSnooze = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_SHOW_CUSTOM_SNOOZE_CHANNEL,
+  payload: Schema.UndefinedOr(DesktopMacosCustomSnoozeInputSchema),
+  result: DesktopMacosCustomSnoozeResultSchema,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiShowCustomSnooze")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = yield* electronWindow.focusedMainOrFirst;
+    if (Option.isNone(window) || window.value.isDestroyed()) return null;
+    return yield* macosNativeUi.showCustomSnooze(window.value, input);
+  }),
+});
+
+export const macosNativeUiShowHudToast = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_SHOW_HUD_TOAST_CHANNEL,
+  payload: DesktopMacosHudToastInputSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiShowHudToast")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = Option.getOrNull(yield* electronWindow.focusedMainOrFirst);
+    yield* macosNativeUi.showHudToast(window, input);
+  }),
+});
+
+export const macosNativeUiPickColor = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_PICK_COLOR_CHANNEL,
+  payload: Schema.UndefinedOr(DesktopMacosColorPickerInputSchema),
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiPickColor")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = Option.getOrNull(yield* electronWindow.focusedMainOrFirst);
+    return yield* macosNativeUi.pickColor(window, input);
+  }),
+});
+
+export const macosNativeUiShowQuickLook = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_SHOW_QUICK_LOOK_CHANNEL,
+  payload: DesktopMacosQuickLookInputSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiShowQuickLook")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = Option.getOrNull(yield* electronWindow.focusedMainOrFirst);
+    return yield* macosNativeUi.showQuickLook(window, input);
+  }),
+});
+
+export const macosNativeUiShowSharePicker = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_SHOW_SHARE_PICKER_CHANNEL,
+  payload: DesktopMacosShareInputSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiShowSharePicker")(function* (input) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = yield* electronWindow.focusedMainOrFirst;
+    if (Option.isNone(window) || window.value.isDestroyed()) return false;
+    return yield* macosNativeUi.showSharePicker(window.value, input);
+  }),
+});
+
+export const macosNativeUiUpdateMenuBarState = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_UPDATE_MENU_BAR_STATE_CHANNEL,
+  payload: DesktopMacosMenuBarStateSchema,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.macosNativeUiUpdateMenuBarState")(function* (state) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = Option.getOrNull(yield* electronWindow.main);
+    yield* macosNativeUi.updateMenuBarState(window, state);
+  }),
+});
+
+export const macosNativeUiUpdateTitlebarControlsOverlay = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_UPDATE_TITLEBAR_CONTROLS_OVERLAY_CHANNEL,
+  payload: DesktopMacosTitlebarControlsOverlaySchema,
+  result: Schema.Void,
+  handler: Effect.fnUntraced(function* (state) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* macosNativeUi.updateTitlebarControlsOverlay(window.value, state);
+  }),
+});
+
+export const macosNativeUiUpdateThreadDetailsOverlay = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.MACOS_NATIVE_UI_UPDATE_THREAD_DETAILS_OVERLAY_CHANNEL,
+  payload: DesktopMacosThreadDetailsOverlaySchema,
+  result: Schema.Void,
+  handler: Effect.fnUntraced(function* (state) {
+    const electronWindow = yield* ElectronWindow.ElectronWindow;
+    const macosNativeUi = yield* MacosNativeUi.MacosNativeUi;
+    const window = yield* electronWindow.main;
+    if (Option.isNone(window) || window.value.isDestroyed()) return;
+    yield* macosNativeUi.updateThreadDetailsOverlay(window.value, state);
   }),
 });

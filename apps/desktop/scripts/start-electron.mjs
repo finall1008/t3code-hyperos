@@ -18,6 +18,11 @@ NodeChildProcess.execFileSync(
   [NodePath.join(desktopDir, "scripts/build-macos-liquid-glass.mjs")],
   { stdio: "inherit" },
 );
+NodeChildProcess.execFileSync(
+  process.execPath,
+  [NodePath.join(desktopDir, "scripts/build-macos-native-ui.mjs")],
+  { stdio: "inherit" },
+);
 
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;

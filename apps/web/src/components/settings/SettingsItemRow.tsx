@@ -1,10 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { T, useGT, Var } from "gt-react";
 import { MoreVertical } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
 import { useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { showMacosNativeMenu } from "../../lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "../../lib/macosNativeUi";
 import { useManagedPolicy } from "../../state/managedPolicy";
 import { textDirection } from "../../textDirection";
 import {
@@ -32,6 +35,14 @@ export function useSaveEnvironmentSettings(environmentId: EnvironmentId) {
     );
 }
 
+export interface SettingsItemExtraAction {
+  readonly id: string;
+  readonly label: string;
+  readonly destructive?: boolean;
+  readonly icon?: string;
+  readonly onSelect: () => void;
+}
+
 /** One connection an environment has saved: what it is, whether it is on, editing and removing it. */
 export function SettingsItemRow({
   environmentId,
@@ -43,6 +54,7 @@ export function SettingsItemRow({
   enabled,
   readOnly,
   menuItems,
+  extraActions,
   onEnabledChange,
   onEdit,
   onRemove,
@@ -57,6 +69,7 @@ export function SettingsItemRow({
   readonly enabled: boolean;
   readonly readOnly: boolean;
   readonly menuItems?: ReactNode;
+  readonly extraActions?: ReadonlyArray<SettingsItemExtraAction> | undefined;
   readonly onEnabledChange: (enabled: boolean) => void;
   readonly onEdit: () => void;
   readonly onRemove: () => void;
@@ -64,18 +77,50 @@ export function SettingsItemRow({
   const gt = useGT();
   const nameId = useId();
   const policy = useManagedPolicy(environmentId);
+  const useNativeMenu = useShouldUseMacosNativeDropdownMenu() && !menuItems;
+
+  const openNativeItemMenu = async (anchor: HTMLElement | null, source?: ContextMenuSource) => {
+    const items: ContextMenuItem<string>[] = [
+      { id: "edit", label: gt`Edit`, icon: "pencil" },
+      ...(extraActions ?? []).map((action) => ({
+        id: `extra:${action.id}`,
+        label: action.label,
+        ...(action.destructive ? { destructive: true } : {}),
+        ...(action.icon ? { icon: action.icon } : {}),
+      })),
+      { id: "remove", label: gt`Remove`, destructive: true },
+    ];
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected) return;
+    if (selected === "edit") {
+      onEdit();
+      return;
+    }
+    if (selected === "remove") {
+      onRemove();
+      return;
+    }
+    if (selected.startsWith("extra:")) {
+      const actionId = selected.slice("extra:".length);
+      extraActions?.find((candidate) => candidate.id === actionId)?.onSelect();
+    }
+  };
+
   const controls = (
     <div className="flex shrink-0 items-center gap-2">
-      <Menu>
+      {useNativeMenu ? (
         <SharedTooltipTrigger
           render={
-            <MenuTrigger
-              render={
-                <Button
-                  size="icon-sm"
-                  variant="ghost-muted"
-                  aria-label={gt`More actions for ${{ name }}`}
-                />
+            <Button
+              size="icon-sm"
+              variant="ghost-muted"
+              aria-label={gt`More actions for ${{ name }}`}
+              aria-haspopup="menu"
+              onClick={(event) =>
+                void openNativeItemMenu(
+                  event.currentTarget,
+                  event.detail === 0 ? "keyboard" : "mouse",
+                )
               }
             />
           }
@@ -83,16 +128,44 @@ export function SettingsItemRow({
         >
           <MoreVertical />
         </SharedTooltipTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={onEdit}>
-            <T>Edit</T>
-          </MenuItem>
-          {menuItems}
-          <MenuItem variant="destructive" onClick={onRemove}>
-            <T>Remove</T>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
+      ) : (
+        <Menu>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    aria-label={gt`More actions for ${{ name }}`}
+                  />
+                }
+              />
+            }
+            label={gt`More actions`}
+          >
+            <MoreVertical />
+          </SharedTooltipTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={onEdit}>
+              <T>Edit</T>
+            </MenuItem>
+            {extraActions?.map((action) => (
+              <MenuItem
+                key={action.id}
+                variant={action.destructive ? "destructive" : "default"}
+                onClick={action.onSelect}
+              >
+                {action.label}
+              </MenuItem>
+            ))}
+            {menuItems}
+            <MenuItem variant="destructive" onClick={onRemove}>
+              <T>Remove</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      )}
       <Switch
         checked={enabled}
         onCheckedChange={onEnabledChange}

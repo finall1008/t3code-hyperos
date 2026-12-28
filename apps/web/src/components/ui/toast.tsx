@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type ComponentPropsWithoutRef,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -25,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { cn } from "~/lib/utils";
+import { registerMacosHudAction, shouldUseMacosNativeHudToast } from "~/lib/macosNativeUi";
 import { Button, buttonVariants } from "~/components/ui/button";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -82,12 +84,90 @@ type BaseToastManager = ReturnType<typeof Toast.createToastManager<ThreadToastDa
 type ToastManagerListener = Parameters<BaseToastManager[" subscribe"]>[0];
 type ToastManagerEvent = Parameters<ToastManagerListener>[0];
 
+let macosHudSequence = 0;
+
+function tryShowMacosNativeHudToast(
+  options: Parameters<BaseToastManager["add"]>[0],
+  fallbackAdd: () => void,
+): string | null {
+  if (!shouldUseMacosNativeHudToast()) return null;
+  const showHudToast = window.desktopBridge?.macosNativeUi?.showHudToast;
+  if (!showHudToast) return null;
+  if (typeof options.title !== "string" || options.title.trim().length === 0) return null;
+  if (options.description !== undefined && typeof options.description !== "string") return null;
+  if (options.type === "loading" || options.onRemove !== undefined) return null;
+
+  const data = options.data;
+  if (
+    data?.expandableContent ||
+    data?.additionalActions?.length ||
+    data?.secondaryActionProps ||
+    data?.leadingIcon ||
+    data?.fullDescription ||
+    data?.onClose ||
+    data?.threadRef ||
+    data?.threadId
+  ) {
+    return null;
+  }
+
+  // Keep long error toasts in Web so users can expand or copy the full error message.
+  if (
+    options.type === "error" &&
+    !data?.hideCopyButton &&
+    typeof options.description === "string" &&
+    options.description.length > 100
+  ) {
+    return null;
+  }
+
+  let actionLabel: string | undefined;
+  let actionId: string | undefined;
+  if (options.actionProps !== undefined) {
+    if (typeof options.actionProps.children !== "string") return null;
+    actionLabel = options.actionProps.children;
+    actionId = `hud-action-${++macosHudSequence}`;
+    const onClick = options.actionProps.onClick;
+    if (onClick) {
+      const cleanup = registerMacosHudAction(actionId, () => {
+        onClick({} as ReactMouseEvent<HTMLButtonElement>);
+      });
+      window.setTimeout(cleanup, (options.timeout ?? 6000) + 4000);
+    }
+  }
+
+  const tone =
+    options.type === "success" ||
+    options.type === "warning" ||
+    options.type === "error" ||
+    options.type === "info"
+      ? options.type
+      : "info";
+
+  const hudId = `macos-hud-${++macosHudSequence}`;
+  void showHudToast({
+    title: options.title,
+    ...(typeof options.description === "string" && options.description.length > 0
+      ? { message: options.description }
+      : {}),
+    tone,
+    ...(typeof options.timeout === "number" ? { durationMs: options.timeout } : {}),
+    ...(actionLabel !== undefined ? { actionLabel } : {}),
+    ...(actionId !== undefined ? { actionId } : {}),
+  }).catch(() => {
+    fallbackAdd();
+  });
+  return hudId;
+}
+
 /**
  * base-ui's manager drops events while no provider is subscribed. App services raise toasts
  * from before the first render (and while the root error view replaces the providers), so hold
  * those until a provider listens.
  */
-function createBufferedToastManager(): BaseToastManager {
+function createBufferedToastManager(options?: {
+  readonly allowNativeHud?: boolean;
+}): BaseToastManager {
   const manager = Toast.createToastManager<ThreadToastData>();
   const listeners = new Set<ToastManagerListener>();
   const pending: ToastManagerEvent[] = [];
@@ -100,6 +180,15 @@ function createBufferedToastManager(): BaseToastManager {
   });
   return {
     ...manager,
+    add(addOptions) {
+      if (options?.allowNativeHud) {
+        const hudId = tryShowMacosNativeHudToast(addOptions, () => {
+          manager.add(addOptions);
+        });
+        if (hudId !== null) return hudId;
+      }
+      return manager.add(addOptions);
+    },
     " subscribe"(listener) {
       listeners.add(listener);
       for (const event of pending.splice(0)) listener(event);
@@ -110,7 +199,7 @@ function createBufferedToastManager(): BaseToastManager {
   };
 }
 
-const toastManager = createBufferedToastManager();
+const toastManager = createBufferedToastManager({ allowNativeHud: true });
 const anchoredToastManager = createBufferedToastManager();
 type ToastId = ReturnType<typeof toastManager.add>;
 const threadToastVisibleTimeoutRemainingMs = new Map<ToastId, number>();

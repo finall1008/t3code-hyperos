@@ -56,7 +56,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { MenuItem } from "../ui/menu";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } from "../ui/wizard";
@@ -138,12 +137,16 @@ export function TextGeneratorsSettings({
               detail={<bdi dir="ltr">{config.baseUrl.replace(/^https?:\/\//, "")}</bdi>}
               enabled={config.enabled}
               readOnly={readOnly}
-              menuItems={
-                config.enabled ? (
-                  <MenuItem onClick={() => setViewing({ id, config })}>
-                    <T>Show models</T>
-                  </MenuItem>
-                ) : null
+              extraActions={
+                config.enabled
+                  ? [
+                      {
+                        id: "show-models",
+                        label: gt`Show models`,
+                        onSelect: () => setViewing({ id, config }),
+                      },
+                    ]
+                  : undefined
               }
               onEnabledChange={(enabled) => {
                 const next = { ...config, enabled };

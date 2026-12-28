@@ -1,4 +1,5 @@
 import { T, useGT } from "gt-react";
+import { PaletteIcon, PipetteIcon } from "lucide-react";
 import {
   useId,
   useRef,
@@ -8,9 +9,11 @@ import {
   type RefObject,
 } from "react";
 
-import type { HsvColor } from "../../lib/color";
+import { hexToHsv, hsvToHex, type HsvColor } from "../../lib/color";
+import { isMacosNativeUiAvailable } from "../../lib/macosNativeUi";
 import { cn } from "../../lib/utils";
 import { isPressMove } from "~/lib/pressPointer";
+import { SharedTooltipTrigger } from "./shared-tooltip";
 
 function clamp(value: number) {
   return Math.min(1, Math.max(0, value));
@@ -132,6 +135,26 @@ export function ColorSaturationValuePlane({
     onChange({ ...value, [axis]: nextValue });
   };
 
+  const pickNativeColor = async (mode: "eyedropper" | "panel") => {
+    const pickColor = window.desktopBridge?.macosNativeUi?.pickColor;
+    if (!pickColor) return;
+    try {
+      const picked = await pickColor({
+        initialHex: hsvToHex(value.h, value.s, value.v),
+        mode,
+      });
+      if (picked && /^#[0-9a-f]{6}$/i.test(picked)) {
+        onChange(hexToHsv(picked));
+        onInteractionEnd?.();
+      }
+    } catch {
+      // Ignore canceled or unavailable native color picker calls.
+    }
+  };
+
+  const showNativeColorControls =
+    isMacosNativeUiAvailable() && Boolean(window.desktopBridge?.macosNativeUi?.pickColor);
+
   return (
     <div
       aria-label={gt`${{ label }} saturation and brightness`}
@@ -146,6 +169,45 @@ export function ColorSaturationValuePlane({
       }}
       {...handlers}
     >
+      {showNativeColorControls ? (
+        <div
+          className="absolute top-2 right-2 z-20 flex items-center gap-1 rounded-full bg-black/45 p-0.5 text-white shadow-sm backdrop-blur-md"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <SharedTooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={gt`Sample color from screen`}
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-white/20"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void pickNativeColor("eyedropper");
+                }}
+              />
+            }
+            label={gt`Sample color from screen`}
+          >
+            <PipetteIcon className="size-3.5" aria-hidden />
+          </SharedTooltipTrigger>
+          <SharedTooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={gt`Open macOS color panel`}
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-white/20"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void pickNativeColor("panel");
+                }}
+              />
+            }
+            label={gt`Open macOS color panel`}
+          >
+            <PaletteIcon className="size-3.5" aria-hidden />
+          </SharedTooltipTrigger>
+        </div>
+      ) : null}
       <span id={instructionsId} className="sr-only">
         <T>
           Use arrow keys to adjust the focused value. Hold Shift for larger steps. Use Home and End

@@ -59,6 +59,21 @@ import {
   macosGlassGetCapabilities,
   macosGlassUpdateSidebarRect,
   macosGlassSetBackdropAppearance,
+  macosGlassSetConfig,
+  macosGlassGetSystemPalette,
+  macosGlassPerformHaptic,
+  macosNativeUiGetCapabilities,
+  macosNativeUiGetPreferences,
+  macosNativeUiSetPreferences,
+  macosNativeUiOpenControlCenter,
+  macosNativeUiShowCustomSnooze,
+  macosNativeUiShowHudToast,
+  macosNativeUiPickColor,
+  macosNativeUiShowQuickLook,
+  macosNativeUiShowSharePicker,
+  macosNativeUiUpdateMenuBarState,
+  macosNativeUiUpdateTitlebarControlsOverlay,
+  macosNativeUiUpdateThreadDetailsOverlay,
   openExternal,
   readMedia,
   takeWslImagePaste,
@@ -135,6 +150,21 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handleSync(macosGlassGetCapabilities);
   yield* ipc.handle(macosGlassUpdateSidebarRect);
   yield* ipc.handle(macosGlassSetBackdropAppearance);
+  yield* ipc.handle(macosGlassSetConfig);
+  yield* ipc.handleSync(macosGlassGetSystemPalette);
+  yield* ipc.handle(macosGlassPerformHaptic);
+  yield* ipc.handleSync(macosNativeUiGetCapabilities);
+  yield* ipc.handle(macosNativeUiGetPreferences);
+  yield* ipc.handle(macosNativeUiSetPreferences);
+  yield* ipc.handle(macosNativeUiOpenControlCenter);
+  yield* ipc.handle(macosNativeUiShowCustomSnooze);
+  yield* ipc.handle(macosNativeUiShowHudToast);
+  yield* ipc.handle(macosNativeUiPickColor);
+  yield* ipc.handle(macosNativeUiShowQuickLook);
+  yield* ipc.handle(macosNativeUiShowSharePicker);
+  yield* ipc.handle(macosNativeUiUpdateMenuBarState);
+  yield* ipc.handle(macosNativeUiUpdateTitlebarControlsOverlay);
+  yield* ipc.handle(macosNativeUiUpdateThreadDetailsOverlay);
   yield* ipc.handleSync(getLocalEnvironmentBootstraps);
   yield* ipc.handleSync(getLocalEnvironmentEnabled);
   yield* ipc.handle(setLocalEnvironmentEnabled);

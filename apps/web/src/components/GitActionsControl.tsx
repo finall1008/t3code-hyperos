@@ -13,6 +13,7 @@ import {
 import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { GitStackedAction, VcsStatusResult } from "@t3tools/contracts/git";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import {
   SourceControlProviderKind,
   type SourceControlCloneProtocol,
@@ -48,6 +49,8 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 import {
   buildMenuItems,
   formatGitActionElapsed,
@@ -1681,6 +1684,78 @@ function CheckoutGitActionsControl({
     </>
   );
 
+  const useNativeGitMenu = useShouldUseMacosNativeDropdownMenu();
+  const openNativeGitMenu = async (anchor: HTMLElement | null, source?: ContextMenuSource) => {
+    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+    const items: ContextMenuItem<string>[] = gitActionMenuItems.map((item, index) => ({
+      id: `git-action:${index}`,
+      label: item.label,
+      disabled: !canWriteSourceControl || item.disabled,
+      icon:
+        item.icon === "commit"
+          ? "git-commit"
+          : item.icon === "push"
+            ? "upload"
+            : "git-pull-request",
+    }));
+
+    if (canPublishRepository) {
+      items.push({
+        id: "publish-repository",
+        label: gt`Publish repository...`,
+        disabled: isGitActionRunning,
+        icon: "upload",
+        ...(items.length > 0 ? { separatorBefore: true } : {}),
+      });
+    }
+
+    if (isDetachedHead) {
+      items.push({
+        id: "notice-detached",
+        label: gt`Detached HEAD: create and check out a branch to enable push and ${select(
+          { term: changeRequestTermKind(changeRequestTerminology) },
+          {
+            mr: "merge request",
+            cr: "change request",
+            other: "pull request",
+          },
+        )} actions.`,
+        disabled: true,
+        separatorBefore: true,
+      });
+    }
+    if (isCleanAndBehind) {
+      items.push({
+        id: "notice-behind",
+        label: gt`Behind upstream. Pull/rebase first.`,
+        disabled: true,
+        separatorBefore: !isDetachedHead,
+      });
+    }
+    if (gitStatusError) {
+      items.push({
+        id: "notice-error",
+        label: gitStatusError,
+        disabled: true,
+        separatorBefore: !isDetachedHead && !isCleanAndBehind,
+      });
+    }
+
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected) return;
+    if (selected === "publish-repository") {
+      setIsPublishDialogOpen(true);
+      return;
+    }
+    if (selected.startsWith("git-action:")) {
+      const idx = Number.parseInt(selected.slice("git-action:".length), 10);
+      const item = gitActionMenuItems[idx];
+      if (item && canWriteSourceControl && !item.disabled) {
+        openDialogForMenuItem(item);
+      }
+    }
+  };
+
   if (!gitCwd) return null;
 
   return (
@@ -1809,27 +1884,24 @@ function CheckoutGitActionsControl({
           {!gitActionProgress ? (
             <>
               <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-              <Menu
-                onOpenChange={(open) => {
-                  if (open) {
-                    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-                  }
-                }}
-              >
+              {useNativeGitMenu ? (
                 <SharedTooltipTrigger
                   render={
-                    <MenuTrigger
-                      render={
-                        <ThreadDetailsControl
-                          aria-label={gt`Git action options`}
-                          data-toolbar-control=""
-                          size="sm"
-                          variant="ghost"
-                          part="secondary"
-                          panel
-                        />
-                      }
+                    <ThreadDetailsControl
+                      aria-label={gt`Git action options`}
+                      aria-haspopup="menu"
+                      data-toolbar-control=""
+                      size="sm"
+                      variant="ghost"
+                      part="secondary"
+                      panel
                       disabled={isGitActionRunning || !hasGitMenuContent}
+                      onClick={(event) =>
+                        void openNativeGitMenu(
+                          panelAnchorRef.current ?? event.currentTarget,
+                          event.detail === 0 ? "keyboard" : "mouse",
+                        )
+                      }
                     />
                   }
                   label={
@@ -1843,10 +1915,46 @@ function CheckoutGitActionsControl({
                     className={THREAD_DETAILS_PANEL_CHEVRON_CLASS}
                   />
                 </SharedTooltipTrigger>
-                <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
-                  {gitItems}
-                </MenuPopup>
-              </Menu>
+              ) : (
+                <Menu
+                  onOpenChange={(open) => {
+                    if (open) {
+                      requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+                    }
+                  }}
+                >
+                  <SharedTooltipTrigger
+                    render={
+                      <MenuTrigger
+                        render={
+                          <ThreadDetailsControl
+                            aria-label={gt`Git action options`}
+                            data-toolbar-control=""
+                            size="sm"
+                            variant="ghost"
+                            part="secondary"
+                            panel
+                          />
+                        }
+                        disabled={isGitActionRunning || !hasGitMenuContent}
+                      />
+                    }
+                    label={
+                      <>
+                        <T>Git action options</T>
+                      </>
+                    }
+                  >
+                    <ChevronDownIcon
+                      aria-hidden="true"
+                      className={THREAD_DETAILS_PANEL_CHEVRON_CLASS}
+                    />
+                  </SharedTooltipTrigger>
+                  <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
+                    {gitItems}
+                  </MenuPopup>
+                </Menu>
+              )}
             </>
           ) : null}
         </div>

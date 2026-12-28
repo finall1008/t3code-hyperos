@@ -1,10 +1,19 @@
 import type {
   DesktopMacosGlassCapabilities,
+  DesktopMacosHapticPattern,
   DesktopMacosSidebarGlassRect,
+  DesktopMacosSystemPalette,
 } from "@t3tools/contracts/ipc";
 
 import { isElectron } from "../env";
 import { subscribeThemeCss } from "../themeCss";
+import { attachMacosComposerLiquidGlass } from "./macosComposerLiquidGlass";
+import {
+  getMacosNativeUiPreferences,
+  shouldUseMacosHaptics,
+  startMacosNativeUi,
+  subscribeMacosNativeUiPreferences,
+} from "./macosNativeUi";
 import { observeResize } from "./observeResize";
 import { isMacPlatform } from "./utils";
 
@@ -14,6 +23,7 @@ const TRANSITION_TRACKING_MAX_MS = 450;
 let cachedCapabilities: DesktopMacosGlassCapabilities | null = null;
 
 function getMacosGlassBridge() {
+  if (typeof window === "undefined") return null;
   if (!isElectron || !isMacPlatform(navigator.platform)) return null;
   return window.desktopBridge?.macosGlass ?? null;
 }
@@ -35,6 +45,64 @@ export function getMacosGlassCapabilities(): DesktopMacosGlassCapabilities {
 
 export function isMacosLiquidGlassEnabled(): boolean {
   return getMacosGlassCapabilities().available;
+}
+
+/** Triggers a subtle macOS trackpad haptic feedback pattern when enabled in preferences. */
+export function triggerMacosHaptic(pattern: DesktopMacosHapticPattern = "alignment"): void {
+  if (!shouldUseMacosHaptics()) return;
+  void getMacosGlassBridge()
+    ?.performHaptic?.(pattern)
+    .catch(() => undefined);
+}
+
+const SYSTEM_PALETTE_CSS_PROPS = [
+  "--macos-accent",
+  "--macos-accent-light-1",
+  "--macos-accent-light-2",
+  "--macos-accent-light-3",
+  "--macos-accent-dark-1",
+  "--macos-accent-dark-2",
+  "--macos-accent-dark-3",
+  "--macos-accent-hover",
+  "--macos-accent-soft",
+  "--macos-accent-soft-strong",
+  "--macos-accent-border",
+] as const;
+
+function applySystemPaletteToRoot(root: HTMLElement, palette: DesktopMacosSystemPalette): void {
+  root.style.setProperty("--macos-accent", palette.accent);
+  root.style.setProperty("--macos-accent-light-1", palette.accentLight1);
+  root.style.setProperty("--macos-accent-light-2", palette.accentLight2);
+  root.style.setProperty("--macos-accent-light-3", palette.accentLight3);
+  root.style.setProperty("--macos-accent-dark-1", palette.accentDark1);
+  root.style.setProperty("--macos-accent-dark-2", palette.accentDark2);
+  root.style.setProperty("--macos-accent-dark-3", palette.accentDark3);
+  root.style.setProperty(
+    "--macos-accent-hover",
+    palette.isDark ? palette.accentLight1 : palette.accentDark1,
+  );
+  root.style.setProperty(
+    "--macos-accent-soft",
+    `color-mix(in srgb, ${palette.accent} ${palette.isDark ? "22%" : "14%"}, transparent)`,
+  );
+  root.style.setProperty(
+    "--macos-accent-soft-strong",
+    `color-mix(in srgb, ${palette.accent} ${palette.isDark ? "30%" : "20%"}, transparent)`,
+  );
+  root.style.setProperty(
+    "--macos-accent-border",
+    `color-mix(in srgb, ${palette.accent} ${palette.isDark ? "44%" : "28%"}, transparent)`,
+  );
+  root.dataset.macosReduceTransparency = palette.reduceTransparency ? "true" : "false";
+  root.dataset.macosIncreaseContrast = palette.increaseContrast ? "true" : "false";
+}
+
+function clearSystemPaletteFromRoot(root: HTMLElement): void {
+  for (const prop of SYSTEM_PALETTE_CSS_PROPS) {
+    root.style.removeProperty(prop);
+  }
+  delete root.dataset.macosReduceTransparency;
+  delete root.dataset.macosIncreaseContrast;
 }
 
 let colorParseCanvasContext: CanvasRenderingContext2D | null | undefined;
@@ -88,16 +156,33 @@ function resolveThemeBackdropHex(probe: HTMLElement): string | undefined {
 }
 
 /**
- * Enables macOS Liquid Glass / vibrancy CSS hooks on `<html>`, mirrors window focus state for
- * inactive styling, and keeps the native window backdrop synchronized with the active theme.
+ * Enables macOS Liquid Glass / vibrancy CSS hooks on `<html>`, mirrors window focus state,
+ * live macOS system accent palette, and native UI preferences, and keeps the native window
+ * backdrop synchronized with the active theme.
  */
 export function startMacosLiquidGlass(): () => void {
   if (typeof document === "undefined") return () => {};
+  const stopNativeUi = startMacosNativeUi();
   const capabilities = getMacosGlassCapabilities();
-  if (!capabilities.available) return () => {};
+  if (!capabilities.available) return stopNativeUi;
 
   const root = document.documentElement;
   root.dataset.macosGlass = capabilities.liquidGlass ? "liquid" : "vibrancy";
+
+  const glassBridge = getMacosGlassBridge();
+  try {
+    const initialPalette = glassBridge?.getSystemPalette?.();
+    if (initialPalette) {
+      applySystemPaletteToRoot(root, initialPalette);
+    }
+  } catch {
+    // Ignore palette lookup errors on older desktop builds.
+  }
+
+  const unsubscribePalette =
+    glassBridge?.onSystemPaletteChange?.((palette) => {
+      applySystemPaletteToRoot(root, palette);
+    }) ?? (() => {});
 
   const initialFocused = window.desktopBridge?.getWindowFocusState?.() ?? document.hasFocus();
   root.dataset.windowFocused = initialFocused ? "true" : "false";
@@ -121,8 +206,11 @@ export function startMacosLiquidGlass(): () => void {
   probe.style.cssText =
     "position:fixed;width:0;height:0;opacity:0;pointer-events:none;background-color:var(--background);";
 
+  const stopComposerGlass = attachMacosComposerLiquidGlass();
+
   const mountProbe = () => {
-    if (!probe.isConnected && document.body) {
+    if (!document.body) return;
+    if (!probe.isConnected) {
       document.body.appendChild(probe);
     }
   };
@@ -165,10 +253,14 @@ export function startMacosLiquidGlass(): () => void {
     if (scheduledFrame !== 0) window.cancelAnimationFrame(scheduledFrame);
     observer.disconnect();
     unsubscribeThemeCss();
+    unsubscribePalette();
     unsubscribeFocus();
+    stopComposerGlass();
+    stopNativeUi();
     window.removeEventListener("focus", onWindowFocus);
     window.removeEventListener("blur", onWindowBlur);
     probe.remove();
+    clearSystemPaletteFromRoot(root);
     delete root.dataset.macosGlass;
     delete root.dataset.windowFocused;
   };
@@ -186,13 +278,15 @@ function rectsEqual(a: DesktopMacosSidebarGlassRect | null, b: DesktopMacosSideb
     a.y === b.y &&
     a.width === b.width &&
     a.height === b.height &&
-    a.cornerRadius === b.cornerRadius
+    a.cornerRadius === b.cornerRadius &&
+    Boolean(a.flush) === Boolean(b.flush)
   );
 }
 
 /**
- * Synchronizes the floating sidebar's rendered geometry (including live resize drag and
- * collapse/expand CSS transitions) to the native macOS NSGlassEffectView layer.
+ * Synchronizes the sidebar's rendered geometry (flush edge-to-edge by default, or floating card
+ * when opted in, including live resize drag and collapse/expand CSS transitions) to the native
+ * macOS NSGlassEffectView layer.
  */
 export function attachMacosSidebarGlassTracker(options: {
   readonly readHidden: () => boolean;
@@ -215,18 +309,26 @@ export function attachMacosSidebarGlassTracker(options: {
     void bridge.updateSidebarRect(next).catch(() => undefined);
   };
 
+  const sendHidden = (isFlush: boolean) => {
+    sendRect({
+      x: 0,
+      y: 0,
+      width: 0,
+      height: 0,
+      cornerRadius: isFlush ? 0 : DEFAULT_GLASS_CORNER_RADIUS,
+      visible: false,
+      flush: isFlush,
+    });
+  };
+
   const measureAndSend = () => {
     if (disposed) return;
 
+    const prefs = getMacosNativeUiPreferences();
+    const isFlush = prefs.sidebarStyle !== "floating";
+
     if (options.readHidden()) {
-      sendRect({
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        cornerRadius: DEFAULT_GLASS_CORNER_RADIUS,
-        visible: false,
-      });
+      sendHidden(isFlush);
       return;
     }
 
@@ -235,27 +337,13 @@ export function attachMacosSidebarGlassTracker(options: {
     );
     const inner = container?.querySelector<HTMLElement>('[data-slot="sidebar-inner"]') ?? null;
     if (!container || !inner) {
-      sendRect({
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        cornerRadius: DEFAULT_GLASS_CORNER_RADIUS,
-        visible: false,
-      });
+      sendHidden(isFlush);
       return;
     }
 
     const style = window.getComputedStyle(container);
     if (style.display === "none" || style.visibility === "hidden") {
-      sendRect({
-        x: 0,
-        y: 0,
-        width: 0,
-        height: 0,
-        cornerRadius: DEFAULT_GLASS_CORNER_RADIUS,
-        visible: false,
-      });
+      sendHidden(isFlush);
       return;
     }
 
@@ -265,25 +353,36 @@ export function attachMacosSidebarGlassTracker(options: {
     const visibleBottom = Math.min(window.innerHeight, bounds.bottom);
     const visibleHeight = visibleBottom - visibleTop;
 
-    // Allow negative left coordinates during slide-out collapse so the rounded glass card
+    // Allow negative left coordinates during slide-out collapse so the glass surface
     // glides smoothly past the left edge of the window alongside its DOM content.
     if (visibleRight <= 2 || bounds.width < 4 || visibleHeight < 4) {
+      sendHidden(isFlush);
+      return;
+    }
+
+    if (isFlush) {
+      const anchoredAtLeftEdge = bounds.left >= -0.5 && bounds.left <= 2;
       sendRect({
-        x: 0,
+        x: anchoredAtLeftEdge ? 0 : roundHalfPx(bounds.left),
         y: 0,
-        width: 0,
-        height: 0,
-        cornerRadius: DEFAULT_GLASS_CORNER_RADIUS,
-        visible: false,
+        width: anchoredAtLeftEdge
+          ? roundHalfPx(Math.max(0, visibleRight))
+          : roundHalfPx(bounds.width),
+        height: roundHalfPx(window.innerHeight),
+        cornerRadius: 0,
+        visible: true,
+        flush: true,
       });
       return;
     }
 
     const parsedRadius = Number.parseFloat(window.getComputedStyle(inner).borderTopLeftRadius);
+    const fallbackRadius =
+      prefs.cornerRadius > 0 ? prefs.cornerRadius : DEFAULT_GLASS_CORNER_RADIUS;
     const cornerRadius =
       Number.isFinite(parsedRadius) && parsedRadius > 0
         ? roundHalfPx(parsedRadius)
-        : DEFAULT_GLASS_CORNER_RADIUS;
+        : fallbackRadius;
 
     sendRect({
       x: roundHalfPx(bounds.left),
@@ -292,6 +391,7 @@ export function attachMacosSidebarGlassTracker(options: {
       height: roundHalfPx(visibleHeight),
       cornerRadius,
       visible: true,
+      flush: false,
     });
   };
 
@@ -397,6 +497,10 @@ export function attachMacosSidebarGlassTracker(options: {
   });
   domObserver.observe(document.body, { childList: true, subtree: true });
 
+  const unsubscribePreferences = subscribeMacosNativeUiPreferences(() => {
+    scheduleSingleFrame();
+  });
+
   window.addEventListener("resize", scheduleSingleFrame);
 
   bindDomTargets();
@@ -409,20 +513,23 @@ export function attachMacosSidebarGlassTracker(options: {
     stopResizeObserve?.();
     stopResizeObserve = null;
     attributeObserver.disconnect();
+    unsubscribePreferences();
     window.removeEventListener("resize", scheduleSingleFrame);
     if (currentContainer) {
       currentContainer.removeEventListener("transitionstart", onTransitionStart);
       currentContainer.removeEventListener("transitionend", onTransitionEnd);
       currentContainer.removeEventListener("transitioncancel", onTransitionEnd);
     }
+    const isFlush = getMacosNativeUiPreferences().sidebarStyle !== "floating";
     void bridge
       .updateSidebarRect({
         x: 0,
         y: 0,
         width: 0,
         height: 0,
-        cornerRadius: DEFAULT_GLASS_CORNER_RADIUS,
+        cornerRadius: isFlush ? 0 : DEFAULT_GLASS_CORNER_RADIUS,
         visible: false,
+        flush: isFlush,
       })
       .catch(() => undefined);
   };

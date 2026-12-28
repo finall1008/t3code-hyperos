@@ -1032,6 +1032,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/apple-speech/**/*",
   "!apps/desktop/prod-resources/macos-liquid-glass",
   "!apps/desktop/prod-resources/macos-liquid-glass/**/*",
+  "!apps/desktop/prod-resources/macos-native-ui",
+  "!apps/desktop/prod-resources/macos-native-ui/**/*",
   "!apps/desktop/resources/Assets.car",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
@@ -1170,6 +1172,7 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
   { from: "apps/desktop/prod-resources/macos-liquid-glass", to: "macos-liquid-glass" },
+  { from: "apps/desktop/prod-resources/macos-native-ui", to: "macos-native-ui" },
   { from: "apps/desktop/resources/Assets.car", to: "Assets.car" },
 ] as const;
 
@@ -2656,6 +2659,20 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
       { cwd: input.repoRoot },
     ),
     { label: "build macOS Liquid Glass helper", verbose: input.verbose },
+  );
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-macos-native-ui.mjs"),
+        "--arch",
+        input.arch,
+        "--output",
+        path.join(input.stageResourcesDir, "macos-native-ui", "libt3_macos_native_ui.dylib"),
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build macOS Native UI helper", verbose: input.verbose },
   );
 });
 

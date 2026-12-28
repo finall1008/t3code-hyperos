@@ -35,7 +35,7 @@ import { secondTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ContextMenuSource } from "@t3tools/contracts/ipc";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 
 import type { TimestampFormat } from "@t3tools/contracts/settings";
@@ -94,6 +94,8 @@ import { parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
@@ -504,10 +506,111 @@ function SnoozeMenuButton(props: {
   const { open, onOpenChange, onSnooze, timestampFormat, environmentId, onDismissWoke } = props;
   const gt = useGT();
   const messages = useMessages();
-  const presets = open
-    ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
-      resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages)
-    : [];
+  const useNativeMenu = useShouldUseMacosNativeDropdownMenu();
+  const presets =
+    !useNativeMenu && open
+      ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
+        resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages)
+      : [];
+
+  if (useNativeMenu) {
+    const openNativeSnoozeMenu = async (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      const anchorEl = event.currentTarget;
+      const source: ContextMenuSource = event.detail === 0 ? "keyboard" : "mouse";
+      const freshPresets = resolveSnoozePresets(
+        new Date(),
+        timestampFormat,
+        environmentId,
+        messages,
+      );
+      const items: ContextMenuItem<string>[] = [];
+      if (onDismissWoke) {
+        items.push({
+          id: "dismiss-woke",
+          label: gt`Dismiss Woke notification`,
+          icon: "alarm-clock",
+        });
+      }
+      freshPresets.forEach((preset, index) => {
+        items.push({
+          id: `preset:${preset.id}`,
+          label: preset.label,
+          detail: preset.whenLabel,
+          icon: "clock",
+          ...(index === 0 && onDismissWoke ? { separatorBefore: true } : {}),
+        });
+      });
+      items.push({
+        id: "custom",
+        label: gt`Custom…`,
+        icon: "timer",
+        ...(freshPresets.length > 0 || onDismissWoke ? { separatorBefore: true } : {}),
+      });
+
+      onOpenChange(true);
+      let selected: string | null = null;
+      try {
+        selected = await showMacosNativeMenu(items, anchorEl, source);
+      } finally {
+        onOpenChange(false);
+      }
+      if (!selected) return;
+      if (selected === "dismiss-woke") {
+        onDismissWoke?.();
+        return;
+      }
+      if (selected === "custom") {
+        const rect = anchorEl.getBoundingClientRect();
+        const choice = await requestCustomSnooze({
+          anchor: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+        });
+        if (choice) onSnooze(choice);
+        return;
+      }
+      if (selected.startsWith("preset:")) {
+        const presetId = selected.slice("preset:".length);
+        const picked = pickSnoozePreset(
+          freshPresets,
+          presetId,
+          timestampFormat,
+          environmentId,
+          messages,
+        );
+        if (picked) onSnooze(picked);
+      }
+    };
+
+    return (
+      <SharedTooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={onDismissWoke ? gt`Woke from snooze` : gt`Snooze thread`}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={(event) => void openNativeSnoozeMenu(event)}
+            onDoubleClick={(event) => event.stopPropagation()}
+            className={cn(
+              "inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs",
+              onDismissWoke
+                ? "text-info-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          />
+        }
+        label={onDismissWoke ? gt`Woke from snooze` : <T>Snooze thread</T>}
+        disabled={open}
+      >
+        {onDismissWoke ? (
+          <AlarmClockFilledIcon className="size-3" />
+        ) : (
+          <ClockIcon className="size-3" />
+        )}
+      </SharedTooltipTrigger>
+    );
+  }
+
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <SharedTooltipTrigger

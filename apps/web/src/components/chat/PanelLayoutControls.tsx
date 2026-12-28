@@ -1,3 +1,7 @@
+import type {
+  DesktopMacosTitlebarControlItem,
+  DesktopMacosTitlebarControlsOverlay,
+} from "@t3tools/contracts/ipc";
 import {
   PanelBottomIcon,
   PanelRightIcon,
@@ -6,13 +10,28 @@ import {
   Minimize2Icon,
 } from "lucide-react";
 import { useGT } from "gt-react";
-import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import {
+  memo,
+  type ReactNode,
+  use,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
+import {
+  registerMacosTitlebarControlHandler,
+  useShouldUseMacosNativeTitlebarControls,
+} from "~/lib/macosNativeUi";
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { requestWorkspaceContentFocus } from "~/lib/workspaceFocus";
 
 import type { ThreadPanelPresentation } from "../../rightPanelLayout";
+import { BackgroundThreadContext } from "./backgroundThread";
 import { PopoverCreateHandle, PopoverTrigger } from "../ui/popover";
 import { useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { Toggle } from "../ui/toggle";
@@ -21,6 +40,46 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 
 /** Matches the right inset of `ThreadPanelHeaderControl`. */
 const THREAD_PANEL_HEADER_INSET_PX = 12;
+
+const TITLEBAR_BLOCKING_OVERLAY_SELECTOR = [
+  '[data-slot="dialog-backdrop"]',
+  "[data-app-modal]",
+  '[role="dialog"]',
+  '[data-slot="menu-popup"]',
+  '[data-slot="popover-popup"]',
+  '[data-slot="combobox-popup"]',
+  '[data-context-menu="true"]',
+].join(", ");
+
+const EMPTY_TITLEBAR_OVERLAY: DesktopMacosTitlebarControlsOverlay = {
+  visible: false,
+  x: 0,
+  y: 0,
+  width: 0,
+  height: 0,
+  buttons: [],
+};
+
+function roundHalfPx(value: number): number {
+  return Math.round(value * 2) / 2;
+}
+
+function hasBlockingWebOverlayForTitlebar(doc: Document): boolean {
+  const candidates = doc.querySelectorAll<HTMLElement>(TITLEBAR_BLOCKING_OVERLAY_SELECTOR);
+  for (const el of candidates) {
+    // Keep the titlebar toggle button reachable when only the ThreadDetailsCard popover is open.
+    if (el.querySelector("[data-thread-details-card]") !== null) continue;
+    if (!el.isConnected || el.hidden) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
 
 export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
@@ -62,14 +121,238 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
-  const ownerDocument = useOwnerWindow().document;
+  const ownerWindow = useOwnerWindow();
+  const ownerDocument = ownerWindow.document;
+  const backgroundThread = use(BackgroundThreadContext);
   const closeFromPanelByPointer = useRef(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const isMainWindow = typeof window !== "undefined" && ownerWindow === window;
+  const shouldBridgeNative =
+    useShouldUseMacosNativeTitlebarControls() &&
+    isMainWindow &&
+    showRightPanelControl &&
+    !backgroundThread;
+  const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
+
+  const threadPanelAriaLabel = gt`Toggle thread details panel`;
+  const terminalAriaLabel = gt`Toggle terminal drawer`;
+  const rightPanelAriaLabel = gt`Toggle right panel`;
+
+  const syncButtonsRef = useRef<((buttons: DesktopMacosTitlebarControlItem[]) => void) | null>(
+    null,
+  );
+
+  const buildOverlayButtons = useEffectEvent((): DesktopMacosTitlebarControlItem[] => {
+    const items: DesktopMacosTitlebarControlItem[] = [];
+    if (showThreadPanelControl) {
+      items.push({
+        id: "thread-details",
+        symbol: "square-menu",
+        label: threadPanelAriaLabel,
+        active: threadPanelOpen,
+        disabled: false,
+      });
+    }
+    if (showTerminalControl) {
+      items.push({
+        id: "terminal",
+        symbol: "panel-bottom",
+        label: terminalAriaLabel,
+        active: terminalOpen,
+        disabled: !terminalAvailable,
+      });
+    }
+    if (showRightPanelControl) {
+      items.push({
+        id: "right-panel",
+        symbol: "panel-right",
+        label: rightPanelAriaLabel,
+        active: rightPanelOpen,
+        disabled: !rightPanelAvailable,
+      });
+    }
+    return items;
+  });
+
+  const handleNativeControlAction = useEffectEvent((id: string) => {
+    if (id === "thread-details") {
+      if (threadPanelPresentation === "popover") {
+        const toggleBtn = containerRef.current?.querySelector<HTMLButtonElement>(
+          "[data-thread-panel-toggle] button",
+        );
+        if (toggleBtn) {
+          toggleBtn.click();
+          return;
+        }
+      }
+      onToggleThreadPanel();
+      return;
+    }
+    if (id === "terminal") {
+      if (!terminalAvailable) return;
+      preloadThreadTerminalDrawer();
+      onToggleTerminal();
+      return;
+    }
+    if (id === "right-panel") {
+      if (!rightPanelAvailable) return;
+      onToggleRightPanel();
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the primary titlebar pill geometry and button state to the native macOS SwiftUI Liquid Glass overlay
+  useEffect(() => {
+    if (!shouldBridgeNative) return;
+    const bridge = window.desktopBridge?.macosNativeUi;
+    const container = containerRef.current;
+    if (!bridge?.updateTitlebarControlsOverlay || !container) return;
+
+    let disposed = false;
+    let rafId = 0;
+    let lastSerialized = "";
+    let currentButtons = buildOverlayButtons();
+
+    const pushState = (next: DesktopMacosTitlebarControlsOverlay) => {
+      setNativeOverlayActive((prev) => (prev === next.visible ? prev : next.visible));
+      const serialized = JSON.stringify(next);
+      if (serialized === lastSerialized) return;
+      lastSerialized = serialized;
+      void bridge.updateTitlebarControlsOverlay?.(next).catch(() => undefined);
+    };
+
+    const measureAndSend = () => {
+      if (disposed) return;
+      if (
+        !container.isConnected ||
+        currentButtons.length === 0 ||
+        hasBlockingWebOverlayForTitlebar(ownerDocument)
+      ) {
+        pushState(EMPTY_TITLEBAR_OVERLAY);
+        return;
+      }
+      const style = window.getComputedStyle(container);
+      if (style.display === "none" || style.visibility === "hidden") {
+        pushState(EMPTY_TITLEBAR_OVERLAY);
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) {
+        pushState(EMPTY_TITLEBAR_OVERLAY);
+        return;
+      }
+      pushState({
+        visible: true,
+        x: roundHalfPx(rect.left),
+        y: roundHalfPx(rect.top),
+        width: roundHalfPx(rect.width),
+        height: roundHalfPx(rect.height),
+        buttons: currentButtons,
+      });
+    };
+
+    const scheduleMeasure = () => {
+      if (disposed || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        measureAndSend();
+      });
+    };
+
+    syncButtonsRef.current = (nextButtons) => {
+      currentButtons = nextButtons;
+      scheduleMeasure();
+    };
+
+    const unsubscribeAction = registerMacosTitlebarControlHandler((id) => {
+      handleNativeControlAction(id);
+    });
+
+    const stopResizeObserve = observeResize(
+      [container, ownerDocument.documentElement],
+      scheduleMeasure,
+    );
+    const bodyObserver = new MutationObserver(scheduleMeasure);
+    if (ownerDocument.body) {
+      bodyObserver.observe(ownerDocument.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "data-open", "data-closed"],
+      });
+    }
+    window.addEventListener("resize", scheduleMeasure);
+    window.addEventListener("scroll", scheduleMeasure, true);
+
+    scheduleMeasure();
+
+    return () => {
+      disposed = true;
+      syncButtonsRef.current = null;
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      unsubscribeAction();
+      stopResizeObserve();
+      bodyObserver.disconnect();
+      window.removeEventListener("resize", scheduleMeasure);
+      window.removeEventListener("scroll", scheduleMeasure, true);
+      void bridge.updateTitlebarControlsOverlay?.(EMPTY_TITLEBAR_OVERLAY).catch(() => undefined);
+    };
+  }, [shouldBridgeNative, ownerDocument]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes updated button active/disabled flags to the mounted native macOS titlebar overlay without tearing it down
+  useEffect(() => {
+    if (!shouldBridgeNative) return;
+    const nextButtons: DesktopMacosTitlebarControlItem[] = [];
+    if (showThreadPanelControl) {
+      nextButtons.push({
+        id: "thread-details",
+        symbol: "square-menu",
+        label: threadPanelAriaLabel,
+        active: threadPanelOpen,
+        disabled: false,
+      });
+    }
+    if (showTerminalControl) {
+      nextButtons.push({
+        id: "terminal",
+        symbol: "panel-bottom",
+        label: terminalAriaLabel,
+        active: terminalOpen,
+        disabled: !terminalAvailable,
+      });
+    }
+    if (showRightPanelControl) {
+      nextButtons.push({
+        id: "right-panel",
+        symbol: "panel-right",
+        label: rightPanelAriaLabel,
+        active: rightPanelOpen,
+        disabled: !rightPanelAvailable,
+      });
+    }
+    syncButtonsRef.current?.(nextButtons);
+  }, [
+    shouldBridgeNative,
+    showThreadPanelControl,
+    threadPanelAriaLabel,
+    threadPanelOpen,
+    showTerminalControl,
+    terminalAriaLabel,
+    terminalOpen,
+    terminalAvailable,
+    showRightPanelControl,
+    rightPanelAriaLabel,
+    rightPanelOpen,
+    rightPanelAvailable,
+  ]);
+
+  const effectiveNativeOverlayActive = shouldBridgeNative && nativeOverlayActive;
+
   const threadPanelToggle = (
     <Toggle
       className="relative shrink-0 [-webkit-app-region:no-drag]"
       pressed={threadPanelOpen}
       onPressedChange={threadPanelPresentation === "popover" ? undefined : onToggleThreadPanel}
-      aria-label={gt`Toggle thread details panel`}
+      aria-label={threadPanelAriaLabel}
       variant="ghost"
       size="sm"
     >
@@ -96,7 +379,11 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
 
   return (
     <div
-      className="flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]"
+      ref={containerRef}
+      className={cn(
+        "flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]",
+        effectiveNativeOverlayActive && "opacity-0 pointer-events-none",
+      )}
       data-panel-layout-controls
     >
       {showThreadPanelControl ? threadPanelControl : null}
