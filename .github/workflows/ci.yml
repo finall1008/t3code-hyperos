@@ -14,9 +14,9 @@ concurrency:
 
 jobs:
   check:
-    name: Check and test
+    name: Check and translations
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -31,16 +31,105 @@ jobs:
       - name: Check
         run: vpr check
 
+  test-packages:
+    name: Test packages and desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Install Linux native test deps
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsecret-1-dev
+
+      - name: Test
+        run: vp run --filter './packages/*' --filter oxlint-plugin-t3code --filter @t3tools/scripts --filter @t3tools/desktop test
+
+  test-mobile:
+    name: Test mobile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Test
+        run: vp run --filter @t3tools/mobile test
+
+  test-web-unit:
+    name: Test web (unit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Test
+        working-directory: apps/web
+        run: vp test run --passWithNoTests --project unit
+
+  test-web-browser:
+    name: Test web browser (${{ matrix.shard }}/2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/web/package.json') }}
 
-      - name: Install Playwright Chromium and Linux native test deps
-        run: |
-          vp exec --filter @t3tools/web -- playwright install --with-deps chromium
-          sudo apt-get install -y --no-install-recommends libsecret-1-dev
+      - name: Install Playwright Chromium
+        run: vp exec --filter @t3tools/web -- playwright install --with-deps chromium
 
       - name: Test
-        run: vp run -r test
+        working-directory: apps/web
+        run: vp test run --passWithNoTests --project browser --shard=${{ matrix.shard }}/2
+
+  test-server:
+    name: Test server (${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Test
+        working-directory: apps/server
+        run: vp test run --shard=${{ matrix.shard }}/4
