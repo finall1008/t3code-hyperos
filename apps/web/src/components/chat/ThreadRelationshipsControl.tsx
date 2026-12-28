@@ -112,6 +112,8 @@ import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/to
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import {
@@ -554,6 +556,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
 }) {
   const gt = useGT();
   const m = useMessages();
+  const useNativeDropdownMenu = useShouldUseMacosNativeDropdownMenu();
   const ref = scopeThreadRef(props.environmentId, props.threadId);
   const projection = useQuietThreadProjection(ref)?.projection ?? null;
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
@@ -1270,27 +1273,57 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
                   </SharedTooltipTrigger>
                 ) : null}
                 {canDetach ? (
-                  <Menu>
-                    <MenuTrigger
-                      render={
-                        <ThreadDetailsControl
-                          size="icon-xs"
-                          variant="ghost"
-                          part="icon"
-                          aria-label={gt`More thread actions`}
-                          disabled={busyAction !== null}
-                        />
-                      }
+                  useNativeDropdownMenu ? (
+                    <ThreadDetailsControl
+                      size="icon-xs"
+                      variant="ghost"
+                      part="icon"
+                      aria-label={gt`More thread actions`}
+                      aria-haspopup="menu"
+                      disabled={busyAction !== null}
+                      onClick={(event) => {
+                        const anchor = event.currentTarget;
+                        const source = event.detail === 0 ? "keyboard" : "mouse";
+                        void showMacosNativeMenu(
+                          [
+                            {
+                              id: "detach",
+                              label: gt`Disconnect agent session`,
+                              icon: "unplug",
+                            },
+                          ],
+                          anchor,
+                          source,
+                        ).then((selected) => {
+                          if (selected === "detach") void detach();
+                        });
+                      }}
                     >
                       <MoreHorizontalIcon className="size-3.5" />
-                    </MenuTrigger>
-                    <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
-                      <MenuItem onClick={() => void detach()}>
-                        <UnplugIcon className="size-3.5" />
-                        <T>Disconnect agent session</T>
-                      </MenuItem>
-                    </MenuPopup>
-                  </Menu>
+                    </ThreadDetailsControl>
+                  ) : (
+                    <Menu>
+                      <MenuTrigger
+                        render={
+                          <ThreadDetailsControl
+                            size="icon-xs"
+                            variant="ghost"
+                            part="icon"
+                            aria-label={gt`More thread actions`}
+                            disabled={busyAction !== null}
+                          />
+                        }
+                      >
+                        <MoreHorizontalIcon className="size-3.5" />
+                      </MenuTrigger>
+                      <MenuPopup align="end" className="min-w-60 max-w-(--available-width)">
+                        <MenuItem onClick={() => void detach()}>
+                          <UnplugIcon className="size-3.5" />
+                          <T>Disconnect agent session</T>
+                        </MenuItem>
+                      </MenuPopup>
+                    </Menu>
+                  )
                 ) : null}
               </div>
             ) : null

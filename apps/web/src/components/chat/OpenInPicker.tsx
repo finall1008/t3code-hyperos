@@ -3,6 +3,7 @@ import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { buildRemoteOpenUrl, EditorId } from "@t3tools/contracts/editor";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { T, useGT, useMessages } from "gt-react";
 import { memo, use, useRef } from "react";
 import { BackgroundThreadContext } from "./backgroundThread";
@@ -25,6 +26,8 @@ import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuShortcut, MenuTrigger } f
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { type EditorIconOption, editorIconOptions } from "../editorIcons";
 import { announce } from "~/lib/announce";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 import { cn } from "~/lib/utils";
 import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -138,6 +141,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   };
 
   const backgroundThread = use(BackgroundThreadContext);
+  const useNativeOpenInMenu = useShouldUseMacosNativeDropdownMenu();
   const options = resolveOpenInOptions(navigator.platform, effectiveEditors, messages);
   const primaryOption = options.find(({ value }) => value === preferredEditor) ?? null;
   const primaryLabel = isPanel
@@ -156,6 +160,53 @@ export const OpenInPicker = memo(function OpenInPicker({
           ? gt`Open from a computer to edit on ${{ environment: environmentLabel }}`
           : gt`Open from a computer to edit on this machine`
         : null;
+
+  const openNativeOpenInMenu = async (anchor: HTMLElement | null, source?: ContextMenuSource) => {
+    const items: ContextMenuItem<string>[] = [];
+    if (unavailableReason !== null) {
+      items.push({
+        id: "unavailable",
+        label: unavailableReason,
+        disabled: true,
+      });
+    } else if (options.length === 0) {
+      items.push({
+        id: "empty",
+        label: gt`No installed editors found`,
+        disabled: true,
+      });
+    } else {
+      for (const option of options) {
+        items.push({
+          id: `editor:${option.value}`,
+          label: option.label,
+          disabled: !openInCwd || !canOpenEditor,
+          checked: option.value === preferredEditor,
+          ...(option.value === preferredEditor && openFavoriteEditorShortcutLabel
+            ? { detail: openFavoriteEditorShortcutLabel }
+            : {}),
+          icon: option.value === "file-manager" ? "folder" : "code",
+        });
+      }
+      if (remote.mode === "remote-links" && !remoteHintSeen) {
+        items.push({
+          id: "remote-hint",
+          label:
+            environmentLabel !== null
+              ? gt`Opens over SSH. Needs your key on ${{ environment: environmentLabel }}`
+              : gt`Opens over SSH. Needs your key on this machine`,
+          disabled: true,
+          separatorBefore: true,
+        });
+      }
+    }
+
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected?.startsWith("editor:")) return;
+    const editorId = selected.slice("editor:".length);
+    const matched = options.find((option) => option.value === editorId);
+    if (matched) setPreferredEditor(matched.value);
+  };
 
   const editorItems = (
     <>
@@ -256,20 +307,23 @@ export const OpenInPicker = memo(function OpenInPicker({
       ) : (
         <GroupSeparator {...(!compact ? { className: "hidden @3xl/header-actions:block" } : {})} />
       )}
-      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+      {useNativeOpenInMenu ? (
         <SharedTooltipTrigger
           render={
-            <MenuTrigger
+            <ThreadDetailsControl
+              aria-label={gt`Choose editor`}
+              aria-haspopup="menu"
+              data-toolbar-control=""
+              size={isPanel ? "sm" : "icon-xs"}
+              variant={isPanel ? "ghost" : "outline"}
+              part="secondary"
+              panel={isPanel}
               disabled={isHostEditorDenied}
-              render={
-                <ThreadDetailsControl
-                  aria-label={gt`Choose editor`}
-                  data-toolbar-control=""
-                  size={isPanel ? "sm" : "icon-xs"}
-                  variant={isPanel ? "ghost" : "outline"}
-                  part="secondary"
-                  panel={isPanel}
-                />
+              onClick={(event) =>
+                void openNativeOpenInMenu(
+                  isPanel ? (panelAnchorRef.current ?? event.currentTarget) : event.currentTarget,
+                  event.detail === 0 ? "keyboard" : "mouse",
+                )
               }
             />
           }
@@ -284,14 +338,44 @@ export const OpenInPicker = memo(function OpenInPicker({
             className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
           />
         </SharedTooltipTrigger>
-        <MenuPopup
-          align="end"
-          {...(isPanel ? { anchor: panelAnchorRef } : {})}
-          className={isPanel ? "w-(--anchor-width)" : undefined}
-        >
-          {editorItems}
-        </MenuPopup>
-      </Menu>
+      ) : (
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                disabled={isHostEditorDenied}
+                render={
+                  <ThreadDetailsControl
+                    aria-label={gt`Choose editor`}
+                    data-toolbar-control=""
+                    size={isPanel ? "sm" : "icon-xs"}
+                    variant={isPanel ? "ghost" : "outline"}
+                    part="secondary"
+                    panel={isPanel}
+                  />
+                }
+              />
+            }
+            label={
+              <>
+                <T>Choose editor</T>
+              </>
+            }
+          >
+            <ChevronDownIcon
+              aria-hidden="true"
+              className={isPanel ? THREAD_DETAILS_PANEL_CHEVRON_CLASS : "size-4"}
+            />
+          </SharedTooltipTrigger>
+          <MenuPopup
+            align="end"
+            {...(isPanel ? { anchor: panelAnchorRef } : {})}
+            className={isPanel ? "w-(--anchor-width)" : undefined}
+          >
+            {editorItems}
+          </MenuPopup>
+        </Menu>
+      )}
     </ActionGroup>
   );
 });

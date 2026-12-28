@@ -74,6 +74,106 @@ private func resolveChevronSymbol(_ chevron: String?) -> String? {
   }
 }
 
+@MainActor
+private struct LocalOcclusionRect {
+  let rect: NSRect
+  let cornerRadius: CGFloat
+}
+
+@MainActor
+private func applyOverlayOcclusion(
+  to containerView: NSView,
+  in contentView: NSView,
+  occludedRects: [OverlayCutoutRectModel],
+  zoomFactor: Double,
+  assignLocalRects: ([LocalOcclusionRect]) -> Void
+) {
+  let bounds = containerView.bounds
+  guard !occludedRects.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else {
+    assignLocalRects([])
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    containerView.layer?.mask = nil
+    containerView.isHidden = false
+    CATransaction.commit()
+    return
+  }
+
+  let zoom = zoomFactor > 0 ? zoomFactor : 1.0
+  let outerBounds = bounds.insetBy(dx: -48.0, dy: -48.0)
+  var localRects: [LocalOcclusionRect] = []
+  var fullyCovered = false
+
+  for cutout in occludedRects {
+    let inContent = cssRectToAppKit(
+      x: cutout.x,
+      y: cutout.y,
+      width: cutout.width,
+      height: cutout.height,
+      zoomFactor: zoom,
+      in: contentView
+    )
+    let local = containerView.convert(inContent, from: contentView)
+    if local.insetBy(dx: -1.0, dy: -1.0).contains(bounds) {
+      fullyCovered = true
+      break
+    }
+    if local.intersects(outerBounds) {
+      localRects.append(
+        LocalOcclusionRect(
+          rect: local,
+          cornerRadius: CGFloat(cutout.cornerRadius * zoom)
+        )
+      )
+    }
+  }
+
+  if fullyCovered {
+    assignLocalRects([])
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    containerView.layer?.mask = nil
+    containerView.isHidden = true
+    CATransaction.commit()
+    return
+  }
+
+  assignLocalRects(localRects)
+
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  containerView.isHidden = false
+  if localRects.isEmpty {
+    containerView.layer?.mask = nil
+  } else {
+    let path = CGMutablePath()
+    path.addRect(outerBounds)
+    for item in localRects {
+      let clipped = item.rect.intersection(outerBounds)
+      guard !clipped.isNull, clipped.width > 0.5, clipped.height > 0.5 else { continue }
+      let maxRadius = min(item.rect.width, item.rect.height) * 0.5
+      let radius = max(0.0, min(item.cornerRadius, maxRadius))
+      if radius > 0.5 {
+        path.addRoundedRect(in: item.rect, cornerWidth: radius, cornerHeight: radius)
+      } else {
+        path.addRect(item.rect)
+      }
+    }
+    let maskLayer = (containerView.layer?.mask as? CAShapeLayer) ?? CAShapeLayer()
+    maskLayer.actions = [
+      "path": NSNull(),
+      "frame": NSNull(),
+      "bounds": NSNull(),
+      "position": NSNull(),
+    ]
+    maskLayer.frame = bounds
+    maskLayer.fillRule = .evenOdd
+    maskLayer.path = path
+    containerView.layer?.mask = maskLayer
+  }
+  CATransaction.commit()
+}
+
 // MARK: - Titlebar Controls Overlay
 
 @MainActor
@@ -85,12 +185,17 @@ private final class TitlebarControlsStore: ObservableObject {
 }
 
 private final class TitlebarCapsuleContainerView: NSView {
+  var occludedLocalRects: [LocalOcclusionRect] = []
+
   override var isOpaque: Bool { false }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !isHidden, alphaValue > 0.01 else { return nil }
     let local = convert(point, from: superview)
     guard bounds.contains(local) else { return nil }
+    if occludedLocalRects.contains(where: { $0.rect.contains(local) }) {
+      return nil
+    }
     let radius = min(bounds.width, bounds.height) * 0.5
     let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
     guard path.contains(local) else { return nil }
@@ -281,6 +386,8 @@ final class TitlebarControlsOverlayController {
       if let existing = overlays[key] {
         existing.lastPayload = payload
         existing.store.buttons = payload.buttons
+        existing.containerView.occludedLocalRects = []
+        existing.containerView.layer?.mask = nil
         existing.containerView.isHidden = true
         existing.containerView.removeFromSuperview()
       }
@@ -435,11 +542,20 @@ final class TitlebarControlsOverlayController {
     overlay.hostingView.frame = overlay.containerView.bounds
     overlay.containerView.isHidden = false
     CATransaction.commit()
+
+    applyOverlayOcclusion(
+      to: overlay.containerView,
+      in: contentView,
+      occludedRects: payload.occludedRects,
+      zoomFactor: payload.zoomFactor
+    ) { localRects in
+      overlay.containerView.occludedLocalRects = localRects
+    }
   }
 
   private func handleWindowResize(for overlay: MountedOverlay) {
     guard let contentView = overlay.contentView,
-      !overlay.containerView.isHidden,
+      overlay.lastPayload.visible,
       overlay.containerView.superview === contentView
     else {
       return
@@ -457,6 +573,15 @@ final class TitlebarControlsOverlayController {
     overlay.containerView.frame = NSRect(x: xPt, y: yPt, width: wPt, height: hPt)
     overlay.hostingView.frame = overlay.containerView.bounds
     CATransaction.commit()
+
+    applyOverlayOcclusion(
+      to: overlay.containerView,
+      in: contentView,
+      occludedRects: overlay.lastPayload.occludedRects,
+      zoomFactor: overlay.lastPayload.zoomFactor
+    ) { localRects in
+      overlay.containerView.occludedLocalRects = localRects
+    }
   }
 }
 
@@ -482,8 +607,19 @@ private struct ThreadDetailsContentHeightKey: PreferenceKey {
 
 private final class ThreadDetailsContainerView: NSView {
   var onRightClick: ((NSEvent) -> Void)?
+  var occludedLocalRects: [LocalOcclusionRect] = []
 
   override var isOpaque: Bool { false }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    guard !isHidden, alphaValue > 0.01 else { return nil }
+    let local = convert(point, from: superview)
+    guard bounds.contains(local) else { return nil }
+    if occludedLocalRects.contains(where: { $0.rect.contains(local) }) {
+      return nil
+    }
+    return super.hitTest(point)
+  }
 
   override func rightMouseDown(with event: NSEvent) {
     onRightClick?(event)
@@ -570,13 +706,18 @@ private struct ThreadDetailsActionRowView: View {
   let onAction: (String) -> Void
 
   @State private var isHovered: Bool = false
+  @State private var isSecondaryHovered: Bool = false
 
   private var isClickable: Bool {
     row.actionId != nil && !row.disabled
   }
 
-  var body: some View {
-    let content = HStack(spacing: 7) {
+  private var isSecondaryClickable: Bool {
+    row.secondaryActionId != nil && !row.secondaryDisabled
+  }
+
+  private var primaryCluster: some View {
+    HStack(spacing: 7) {
       if let icon = row.icon, !icon.isEmpty {
         Image(systemName: SFSymbolMapper.safeSFSymbolName(for: icon, fallback: "circle"))
           .font(.system(size: 13, weight: .regular))
@@ -631,39 +772,120 @@ private struct ThreadDetailsActionRowView: View {
           .padding(.vertical, 1.5)
           .background(Color.primary.opacity(isDark ? 0.11 : 0.07), in: Capsule())
       }
-
-      if let chevronSymbol = resolveChevronSymbol(row.chevron) {
-        Image(systemName: chevronSymbol)
-          .font(.system(size: 10, weight: .semibold))
-          .foregroundStyle(.secondary)
-      }
     }
-    .padding(.horizontal, 8)
-    .padding(.vertical, 5)
-    .background(
-      (isHovered && isClickable)
-        ? Color.primary.opacity(isDark ? 0.10 : 0.065)
-        : Color.clear,
-      in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-    )
-    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-    .opacity(row.disabled ? 0.42 : 1.0)
+  }
 
-    Group {
-      if let actionId = row.actionId, !row.disabled {
+  var body: some View {
+    if let secondaryActionId = row.secondaryActionId {
+      let anyHovered = isHovered || isSecondaryHovered
+      let rowShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+      let primaryContent = primaryCluster
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+          (isHovered && isClickable)
+            ? Color.primary.opacity(isDark ? 0.08 : 0.05)
+            : Color.clear
+        )
+        .contentShape(Rectangle())
+        .opacity(row.disabled ? 0.42 : 1.0)
+
+      HStack(spacing: 0) {
+        Group {
+          if let actionId = row.actionId, !row.disabled {
+            Button {
+              onAction(actionId)
+            } label: {
+              primaryContent
+            }
+            .buttonStyle(.plain)
+          } else {
+            primaryContent
+          }
+        }
+        .onHover { hovering in
+          withAnimation(.easeOut(duration: 0.10)) {
+            isHovered = hovering
+          }
+        }
+
+        Rectangle()
+          .fill(
+            Color.primary.opacity(
+              anyHovered ? (isDark ? 0.20 : 0.15) : (isDark ? 0.10 : 0.075)
+            )
+          )
+          .frame(width: 0.75, height: 14)
+
         Button {
-          onAction(actionId)
+          guard !row.secondaryDisabled else { return }
+          onAction(secondaryActionId)
         } label: {
-          content
+          Image(systemName: resolveChevronSymbol(row.chevron) ?? "chevron.down")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(isSecondaryHovered && isSecondaryClickable ? .primary : .secondary)
+            .frame(width: 28, height: 26)
+            .background(
+              (isSecondaryHovered && isSecondaryClickable)
+                ? Color.primary.opacity(isDark ? 0.10 : 0.065)
+                : Color.clear
+            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-      } else {
-        content
+        .disabled(row.secondaryDisabled)
+        .opacity(row.secondaryDisabled ? 0.35 : 1.0)
+        .help(row.secondaryLabel ?? "")
+        .onHover { hovering in
+          withAnimation(.easeOut(duration: 0.10)) {
+            isSecondaryHovered = hovering
+          }
+        }
       }
-    }
-    .onHover { hovering in
-      withAnimation(.easeOut(duration: 0.10)) {
-        isHovered = hovering
+      .background(
+        anyHovered ? Color.primary.opacity(isDark ? 0.05 : 0.035) : Color.clear,
+        in: rowShape
+      )
+      .clipShape(rowShape)
+    } else {
+      let content = HStack(spacing: 7) {
+        primaryCluster
+
+        if let chevronSymbol = resolveChevronSymbol(row.chevron) {
+          Image(systemName: chevronSymbol)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+        }
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 5)
+      .background(
+        (isHovered && isClickable)
+          ? Color.primary.opacity(isDark ? 0.10 : 0.065)
+          : Color.clear,
+        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+      .opacity(row.disabled ? 0.42 : 1.0)
+
+      Group {
+        if let actionId = row.actionId, !row.disabled {
+          Button {
+            onAction(actionId)
+          } label: {
+            content
+          }
+          .buttonStyle(.plain)
+        } else {
+          content
+        }
+      }
+      .onHover { hovering in
+        withAnimation(.easeOut(duration: 0.10)) {
+          isHovered = hovering
+        }
       }
     }
   }
@@ -1213,6 +1435,8 @@ final class ThreadDetailsOverlayController {
       if let existing = overlays[key] {
         existing.lastPayload = payload
         existing.store.sections = payload.sections
+        existing.containerView.occludedLocalRects = []
+        existing.containerView.layer?.mask = nil
         existing.containerView.isHidden = true
         existing.containerView.removeFromSuperview()
       }
@@ -1405,7 +1629,7 @@ final class ThreadDetailsOverlayController {
 
   private func applyContainerFrame(for overlay: MountedOverlay) {
     guard let contentView = overlay.contentView,
-      !overlay.containerView.isHidden,
+      overlay.lastPayload.visible,
       overlay.containerView.superview === contentView
     else {
       return
@@ -1436,6 +1660,15 @@ final class ThreadDetailsOverlayController {
     overlay.containerView.frame = NSRect(x: xPt, y: yPt, width: wPt, height: hPt)
     overlay.hostingView.frame = overlay.containerView.bounds
     CATransaction.commit()
+
+    applyOverlayOcclusion(
+      to: overlay.containerView,
+      in: contentView,
+      occludedRects: overlay.lastPayload.occludedRects,
+      zoomFactor: overlay.lastPayload.zoomFactor
+    ) { localRects in
+      overlay.containerView.occludedLocalRects = localRects
+    }
   }
 
   private func handleWindowResize(for overlay: MountedOverlay) {

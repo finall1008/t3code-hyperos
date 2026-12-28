@@ -343,6 +343,34 @@ struct TitlebarControlItemModel: Identifiable, Equatable {
   }
 }
 
+struct OverlayCutoutRectModel: Equatable {
+  let x: Double
+  let y: Double
+  let width: Double
+  let height: Double
+  let cornerRadius: Double
+
+  static func parse(_ dict: [String: Any]) -> OverlayCutoutRectModel? {
+    guard let x = doubleValue(dict["x"]),
+      let y = doubleValue(dict["y"]),
+      let width = doubleValue(dict["width"]),
+      let height = doubleValue(dict["height"]),
+      width > 0.0,
+      height > 0.0
+    else {
+      return nil
+    }
+    let cornerRadius = max(0.0, doubleValue(dict["cornerRadius"]) ?? 0.0)
+    return OverlayCutoutRectModel(
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      cornerRadius: cornerRadius
+    )
+  }
+}
+
 struct TitlebarControlsOverlayPayload: Equatable {
   let visible: Bool
   let x: Double
@@ -351,6 +379,7 @@ struct TitlebarControlsOverlayPayload: Equatable {
   let height: Double
   let zoomFactor: Double
   let buttons: [TitlebarControlItemModel]
+  let occludedRects: [OverlayCutoutRectModel]
 
   static func parse(_ dict: [String: Any]) -> TitlebarControlsOverlayPayload {
     let visible = (dict["visible"] as? Bool) ?? false
@@ -362,6 +391,8 @@ struct TitlebarControlsOverlayPayload: Equatable {
     let zoomFactor = rawZoom > 0 ? rawZoom : 1.0
     let rawButtons = (dict["buttons"] as? [[String: Any]]) ?? []
     let buttons = rawButtons.compactMap { TitlebarControlItemModel.parse($0) }
+    let rawOccluded = (dict["occludedRects"] as? [[String: Any]]) ?? []
+    let occludedRects = rawOccluded.compactMap { OverlayCutoutRectModel.parse($0) }
     return TitlebarControlsOverlayPayload(
       visible: visible,
       x: x,
@@ -369,7 +400,8 @@ struct TitlebarControlsOverlayPayload: Equatable {
       width: width,
       height: height,
       zoomFactor: zoomFactor,
-      buttons: buttons
+      buttons: buttons,
+      occludedRects: occludedRects
     )
   }
 }
@@ -398,6 +430,9 @@ struct ThreadDetailsRowModel: Identifiable, Equatable {
   let kind: String
   let label: String
   let actionId: String?
+  let secondaryActionId: String?
+  let secondaryDisabled: Bool
+  let secondaryLabel: String?
   let icon: String?
   let secondary: String?
   let trailingText: String?
@@ -419,6 +454,9 @@ struct ThreadDetailsRowModel: Identifiable, Equatable {
     let kind = (dict["kind"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "text"
     let label = (dict["label"] as? String) ?? ""
     let actionId = (dict["actionId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let secondaryActionId = (dict["secondaryActionId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    let secondaryDisabled = (dict["secondaryDisabled"] as? Bool) ?? false
+    let secondaryLabel = (dict["secondaryLabel"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     let explicitId = (dict["id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
     let id = explicitId ?? "\(sectionId)-row-\(index)-\(kind)-\(actionId ?? label)"
     let icon = (dict["icon"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -443,6 +481,9 @@ struct ThreadDetailsRowModel: Identifiable, Equatable {
       kind: kind,
       label: label,
       actionId: actionId,
+      secondaryActionId: secondaryActionId,
+      secondaryDisabled: secondaryDisabled,
+      secondaryLabel: secondaryLabel,
       icon: icon,
       secondary: secondary,
       trailingText: trailingText,
@@ -486,6 +527,7 @@ struct ThreadDetailsOverlayPayload: Equatable {
   let cornerRadius: Double
   let zoomFactor: Double
   let sections: [ThreadDetailsSectionModel]
+  let occludedRects: [OverlayCutoutRectModel]
 
   static func parse(_ dict: [String: Any]) -> ThreadDetailsOverlayPayload {
     let visible = (dict["visible"] as? Bool) ?? false
@@ -500,6 +542,8 @@ struct ThreadDetailsOverlayPayload: Equatable {
     let sections = rawSections.enumerated().map { idx, sectionDict in
       ThreadDetailsSectionModel.parse(sectionDict, fallbackIndex: idx)
     }
+    let rawOccluded = (dict["occludedRects"] as? [[String: Any]]) ?? []
+    let occludedRects = rawOccluded.compactMap { OverlayCutoutRectModel.parse($0) }
     return ThreadDetailsOverlayPayload(
       visible: visible,
       x: x,
@@ -508,7 +552,8 @@ struct ThreadDetailsOverlayPayload: Equatable {
       height: height,
       cornerRadius: cornerRadius,
       zoomFactor: zoomFactor,
-      sections: sections
+      sections: sections,
+      occludedRects: occludedRects
     )
   }
 }
@@ -771,6 +816,11 @@ enum SFSymbolMapper {
     "alert-circle": "exclamationmark.circle",
     "zap": "bolt.fill",
     "gauge": "gauge.medium",
+    "scale": "scalemass",
+    "unplug": "bolt.slash",
+    "git-commit": "point.3.filled.connected.trianglepath.dotted",
+    "upload": "icloud.and.arrow.up",
+    "git-pull-request": "arrow.triangle.pull",
   ]
 
   static func sfSymbolName(for iconName: String) -> String {

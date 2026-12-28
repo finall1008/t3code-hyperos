@@ -25,6 +25,11 @@ import {
   registerMacosTitlebarControlHandler,
   useShouldUseMacosNativeTitlebarControls,
 } from "~/lib/macosNativeUi";
+import {
+  MACOS_WEB_OVERLAY_OBSERVER_ATTRIBUTES,
+  createMacosOverlayElementTracker,
+  measureMacosOverlayOcclusion,
+} from "~/lib/macosOverlayOcclusion";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -41,16 +46,6 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 /** Matches the right inset of `ThreadPanelHeaderControl`. */
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
-const TITLEBAR_BLOCKING_OVERLAY_SELECTOR = [
-  '[data-slot="dialog-backdrop"]',
-  "[data-app-modal]",
-  '[role="dialog"]',
-  '[data-slot="menu-popup"]',
-  '[data-slot="popover-popup"]',
-  '[data-slot="combobox-popup"]',
-  '[data-context-menu="true"]',
-].join(", ");
-
 const EMPTY_TITLEBAR_OVERLAY: DesktopMacosTitlebarControlsOverlay = {
   visible: false,
   x: 0,
@@ -62,23 +57,6 @@ const EMPTY_TITLEBAR_OVERLAY: DesktopMacosTitlebarControlsOverlay = {
 
 function roundHalfPx(value: number): number {
   return Math.round(value * 2) / 2;
-}
-
-function hasBlockingWebOverlayForTitlebar(doc: Document): boolean {
-  const candidates = doc.querySelectorAll<HTMLElement>(TITLEBAR_BLOCKING_OVERLAY_SELECTOR);
-  for (const el of candidates) {
-    // Keep the titlebar toggle button reachable when only the ThreadDetailsCard popover is open.
-    if (el.querySelector("[data-thread-details-card]") !== null) continue;
-    if (!el.isConnected || el.hidden) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    const style = window.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-      continue;
-    }
-    return true;
-  }
-  return false;
 }
 
 export interface PanelLayoutControlsProps {
@@ -132,7 +110,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
     isMainWindow &&
     showRightPanelControl &&
     !backgroundThread;
-  const [nativeOverlayActive, setNativeOverlayActive] = useState(false);
+  const [nativeOverlayActive, setNativeOverlayActive] = useState(shouldBridgeNative);
 
   const threadPanelAriaLabel = gt`Toggle thread details panel`;
   const terminalAriaLabel = gt`Toggle terminal drawer`;
@@ -212,42 +190,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
     let lastSerialized = "";
     let currentButtons = buildOverlayButtons();
 
-    const pushState = (next: DesktopMacosTitlebarControlsOverlay) => {
-      setNativeOverlayActive((prev) => (prev === next.visible ? prev : next.visible));
+    const pushState = (next: DesktopMacosTitlebarControlsOverlay, hideDomControls: boolean) => {
+      setNativeOverlayActive((prev) => (prev === hideDomControls ? prev : hideDomControls));
       const serialized = JSON.stringify(next);
       if (serialized === lastSerialized) return;
       lastSerialized = serialized;
       void bridge.updateTitlebarControlsOverlay?.(next).catch(() => undefined);
-    };
-
-    const measureAndSend = () => {
-      if (disposed) return;
-      if (
-        !container.isConnected ||
-        currentButtons.length === 0 ||
-        hasBlockingWebOverlayForTitlebar(ownerDocument)
-      ) {
-        pushState(EMPTY_TITLEBAR_OVERLAY);
-        return;
-      }
-      const style = window.getComputedStyle(container);
-      if (style.display === "none" || style.visibility === "hidden") {
-        pushState(EMPTY_TITLEBAR_OVERLAY);
-        return;
-      }
-      const rect = container.getBoundingClientRect();
-      if (rect.width < 4 || rect.height < 4) {
-        pushState(EMPTY_TITLEBAR_OVERLAY);
-        return;
-      }
-      pushState({
-        visible: true,
-        x: roundHalfPx(rect.left),
-        y: roundHalfPx(rect.top),
-        width: roundHalfPx(rect.width),
-        height: roundHalfPx(rect.height),
-        buttons: currentButtons,
-      });
     };
 
     const scheduleMeasure = () => {
@@ -256,6 +204,50 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
         rafId = 0;
         measureAndSend();
       });
+    };
+
+    const overlayTracker = createMacosOverlayElementTracker(scheduleMeasure);
+
+    const measureAndSend = () => {
+      if (disposed) return;
+      if (!container.isConnected || currentButtons.length === 0) {
+        overlayTracker.sync([]);
+        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        return;
+      }
+      const style = window.getComputedStyle(container);
+      if (style.display === "none" || style.visibility === "hidden") {
+        overlayTracker.sync([]);
+        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        return;
+      }
+      const rect = container.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) {
+        overlayTracker.sync([]);
+        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        return;
+      }
+      const occlusion = measureMacosOverlayOcclusion(ownerDocument, rect, {
+        // Keep the titlebar toggle button reachable when only the ThreadDetailsCard popover is open.
+        shouldIgnore: (el) => el.querySelector("[data-thread-details-card]") !== null,
+      });
+      overlayTracker.sync(occlusion.trackedElements);
+      if (occlusion.fullyOccluded) {
+        pushState(EMPTY_TITLEBAR_OVERLAY, true);
+        return;
+      }
+      pushState(
+        {
+          visible: true,
+          x: roundHalfPx(rect.left),
+          y: roundHalfPx(rect.top),
+          width: roundHalfPx(rect.width),
+          height: roundHalfPx(rect.height),
+          buttons: currentButtons,
+          ...(occlusion.occludedRects.length > 0 ? { occludedRects: occlusion.occludedRects } : {}),
+        },
+        true,
+      );
     };
 
     syncButtonsRef.current = (nextButtons) => {
@@ -277,9 +269,10 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: ["hidden", "data-open", "data-closed"],
+        attributeFilter: [...MACOS_WEB_OVERLAY_OBSERVER_ATTRIBUTES],
       });
     }
+    ownerDocument.body?.addEventListener("transitionend", scheduleMeasure);
     window.addEventListener("resize", scheduleMeasure);
     window.addEventListener("scroll", scheduleMeasure, true);
 
@@ -290,10 +283,13 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       syncButtonsRef.current = null;
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
       unsubscribeAction();
+      overlayTracker.dispose();
       stopResizeObserve();
       bodyObserver.disconnect();
+      ownerDocument.body?.removeEventListener("transitionend", scheduleMeasure);
       window.removeEventListener("resize", scheduleMeasure);
       window.removeEventListener("scroll", scheduleMeasure, true);
+      setNativeOverlayActive(false);
       void bridge.updateTitlebarControlsOverlay?.(EMPTY_TITLEBAR_OVERLAY).catch(() => undefined);
     };
   }, [shouldBridgeNative, ownerDocument]);

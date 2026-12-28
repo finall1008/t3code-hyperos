@@ -2,7 +2,6 @@ import { useGT } from "gt-react";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import {
   use,
-  useEffect,
   useLayoutEffect,
   useState,
   type MouseEventHandler,
@@ -118,8 +117,8 @@ export function ThreadDetailsCard({
     !backgroundThread;
   const cardVisible =
     (mode === "inline" && Boolean(placement) && inlineOpen) || (mode === "popover" && popoverOpen);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the imperative DOM mirror syncing this card to the native macOS SwiftUI overlay
-  useEffect(() => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches the imperative DOM mirror syncing this card to the native macOS SwiftUI overlay before first paint
+  useLayoutEffect(() => {
     if (!shouldMirrorNativeCard || !cardVisible || !cardElement) return;
     return attachMacosThreadDetailsMirror(cardElement);
   }, [shouldMirrorNativeCard, cardVisible, cardElement]);
@@ -182,6 +181,7 @@ export function ThreadDetailsCard({
       style={placement ? { maxHeight: height } : undefined}
       onContextMenu={onContextMenu}
       data-thread-details-card
+      data-macos-native-overlay={shouldMirrorNativeCard ? "active" : undefined}
     >
       <ScrollArea scrollFade className="min-h-0">
         <div ref={setContentElement}>{children(density)}</div>

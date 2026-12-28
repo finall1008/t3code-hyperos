@@ -9,8 +9,6 @@ import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../env";
 import type { AppRouter } from "../router";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { environmentThreadShells } from "../state/threads";
 import { isMacPlatform } from "./utils";
 
 let cachedCapabilities: DesktopMacosNativeUiCapabilities | null = null;
@@ -230,28 +228,32 @@ export function attachMacosNativeUiRouter(router: AppRouter): void {
 function handleOpenThreadEvent(rawThreadId: string): void {
   const router = activeRouter;
   if (!router) return;
-  const threadRefs = appAtomRegistry.get(environmentThreadShells.threadRefsAtom);
-  const matched = threadRefs.find(
-    (ref) => scopedThreadKey(ref) === rawThreadId || ref.threadId === rawThreadId,
+  void Promise.all([import("../rpc/atomRegistry"), import("../state/threads")]).then(
+    ([{ appAtomRegistry }, { environmentThreadShells }]) => {
+      const threadRefs = appAtomRegistry.get(environmentThreadShells.threadRefsAtom);
+      const matched = threadRefs.find(
+        (ref) => scopedThreadKey(ref) === rawThreadId || ref.threadId === rawThreadId,
+      );
+      if (matched) {
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: matched.environmentId, threadId: matched.threadId },
+        });
+        return;
+      }
+      const separatorIndex = rawThreadId.indexOf(":");
+      if (separatorIndex > 0) {
+        const environmentId = rawThreadId.slice(0, separatorIndex);
+        const threadId = rawThreadId.slice(separatorIndex + 1);
+        if (environmentId && threadId) {
+          void router.navigate({
+            to: "/$environmentId/$threadId",
+            params: { environmentId, threadId },
+          });
+        }
+      }
+    },
   );
-  if (matched) {
-    void router.navigate({
-      to: "/$environmentId/$threadId",
-      params: { environmentId: matched.environmentId, threadId: matched.threadId },
-    });
-    return;
-  }
-  const separatorIndex = rawThreadId.indexOf(":");
-  if (separatorIndex > 0) {
-    const environmentId = rawThreadId.slice(0, separatorIndex);
-    const threadId = rawThreadId.slice(separatorIndex + 1);
-    if (environmentId && threadId) {
-      void router.navigate({
-        to: "/$environmentId/$threadId",
-        params: { environmentId, threadId },
-      });
-    }
-  }
 }
 
 function handleNativeUiEvent(event: DesktopMacosNativeUiEvent): void {

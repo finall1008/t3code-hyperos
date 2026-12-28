@@ -50,6 +50,7 @@ import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { threadEnvironment, useBranchPullRequestLinkedElsewhere } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { vcsEnvironment } from "../state/vcs";
+import { useShouldUseMacosNativeThreadDetailsCard } from "~/lib/macosNativeUi";
 import { cn } from "../lib/utils";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "./chat/threadDetailsPanelStyles";
 import { ThreadDetailsThreadPrRows } from "./chat/ThreadDetailsPrRows";
@@ -145,6 +146,8 @@ export function BranchToolbarBranchSelector({
 }: BranchToolbarBranchSelectorProps) {
   const gt = useGT();
   const messages = useMessages();
+  const shouldUseNativeThreadDetailsCard = useShouldUseMacosNativeThreadDetailsCard();
+  const useNativePanelSidePopup = displayMode === "panel" && shouldUseNativeThreadDetailsCard;
   const composerFloatingLayerProps = useComposerMenuProps();
   const canWriteSourceControl = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -969,9 +972,22 @@ export function BranchToolbarBranchSelector({
           : undefined
       }
       popupProps={{
-        align: displayMode === "panel" ? "start" : "end",
-        side: displayMode === "panel" ? "bottom" : "top",
-        className: cn("flex flex-col", displayMode === "panel" ? "w-(--anchor-width)" : "w-80"),
+        align: useNativePanelSidePopup ? "start" : displayMode === "panel" ? "start" : "end",
+        side: useNativePanelSidePopup ? "left" : displayMode === "panel" ? "bottom" : "top",
+        ...(useNativePanelSidePopup
+          ? {
+              sideOffset: 16,
+              collisionAvoidance: { side: "flip", align: "shift" } as const,
+            }
+          : {}),
+        className: cn(
+          "flex flex-col",
+          useNativePanelSidePopup
+            ? "w-72"
+            : displayMode === "panel"
+              ? "w-(--anchor-width)"
+              : "w-80",
+        ),
         ...(displayMode === "toolbar" ? composerFloatingLayerProps : {}),
       }}
     >

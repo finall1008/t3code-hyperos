@@ -1,5 +1,6 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
 
@@ -12,7 +13,7 @@ import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
 import { BranchToolbar } from "../BranchToolbar";
 import GitActionsControl from "../GitActionsControl";
 import ProjectScriptsControl, { type ProjectScriptActionResult } from "../ProjectScriptsControl";
-import { T } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
@@ -30,15 +31,23 @@ import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import {
+  isDefaultThreadDetailsOrder,
+  isDefaultThreadDetailsVisibility,
+  RESET_THREAD_DETAILS_ITEMS,
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
+  setThreadDetailsItem,
   THREAD_DETAILS_ITEMS,
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
-import { useClientSettings } from "../../hooks/useSettings";
+import {
+  getClientSettings,
+  updateClientSettings,
+  useClientSettings,
+} from "../../hooks/useSettings";
 import { useProject } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
@@ -46,6 +55,11 @@ import { useEnvironmentQuery } from "../../state/query";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { showMacosNativeMenu, type MacosNativeMenuAnchor } from "../../lib/macosNativeMenu";
+import {
+  shouldUseMacosNativeContextMenu,
+  useShouldUseMacosNativeDropdownMenu,
+} from "../../lib/macosNativeUi";
 import { cn } from "../../lib/utils";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -110,9 +124,53 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 );
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const gt = useGT();
+  const m = useMessages();
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const useNativeDropdownMenu = useShouldUseMacosNativeDropdownMenu();
+
+  const openNativeDetailsItemsMenu = async (
+    anchor: MacosNativeMenuAnchor,
+    source?: ContextMenuSource,
+  ) => {
+    const items: ContextMenuItem<string>[] = [
+      {
+        id: "header:show-in-thread-details",
+        label: gt`Show in thread details`,
+        header: true,
+      },
+      ...THREAD_DETAILS_ITEMS.map((item) => ({
+        id: `toggle:${item.id}`,
+        label: m(item.label),
+        checked: visible[item.id],
+      })),
+      {
+        id: "reset",
+        label: gt`Reset to default`,
+        icon: "refresh-cw",
+        separatorBefore: true,
+        disabled: isDefaultThreadDetailsVisibility(visible) && isDefaultThreadDetailsOrder(order),
+      },
+    ];
+
+    const selected = await showMacosNativeMenu(items, anchor, source);
+    if (!selected) return;
+    if (selected === "reset") {
+      updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
+      return;
+    }
+    if (selected.startsWith("toggle:")) {
+      const itemId = selected.slice("toggle:".length);
+      const item = THREAD_DETAILS_ITEMS.find((candidate) => candidate.id === itemId);
+      if (item) {
+        updateClientSettings({
+          threadDetailsItems: setThreadDetailsItem(getClientSettings(), item, !visible[item.id]),
+        });
+      }
+    }
+  };
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
@@ -198,6 +256,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         )
           return;
         event.preventDefault();
+        if (shouldUseMacosNativeContextMenu()) {
+          void openNativeDetailsItemsMenu({ x: event.clientX, y: event.clientY }, "mouse");
+          return;
+        }
         setMenuPosition({ x: event.clientX, y: event.clientY });
       }}
     >
@@ -372,6 +434,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   part="row"
                   panel
                   onClick={(event) => {
+                    if (useNativeDropdownMenu) {
+                      void openNativeDetailsItemsMenu(
+                        event.currentTarget,
+                        event.detail === 0 ? "keyboard" : "mouse",
+                      );
+                      return;
+                    }
                     const rect = event.currentTarget.getBoundingClientRect();
                     setMenuPosition({ x: rect.left, y: rect.bottom });
                   }}

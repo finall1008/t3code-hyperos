@@ -1583,6 +1583,15 @@ export const DesktopMacosTitlebarControlItemSchema = Schema.Struct({
 });
 export type DesktopMacosTitlebarControlItem = typeof DesktopMacosTitlebarControlItemSchema.Type;
 
+export const DesktopMacosOverlayCutoutRectSchema = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+  cornerRadius: Schema.Number,
+});
+export type DesktopMacosOverlayCutoutRect = typeof DesktopMacosOverlayCutoutRectSchema.Type;
+
 export const DesktopMacosTitlebarControlsOverlaySchema = Schema.Struct({
   visible: Schema.Boolean,
   x: Schema.Number,
@@ -1590,6 +1599,7 @@ export const DesktopMacosTitlebarControlsOverlaySchema = Schema.Struct({
   width: Schema.Number,
   height: Schema.Number,
   buttons: Schema.Array(DesktopMacosTitlebarControlItemSchema),
+  occludedRects: Schema.optionalKey(Schema.Array(DesktopMacosOverlayCutoutRectSchema)),
 });
 export type DesktopMacosTitlebarControlsOverlay =
   typeof DesktopMacosTitlebarControlsOverlaySchema.Type;
@@ -1614,6 +1624,9 @@ export const DesktopMacosThreadDetailsRowSchema = Schema.Struct({
   kind: Schema.Literals(["action", "heading", "text", "usage-pill", "meter"]),
   label: Schema.String,
   actionId: Schema.optionalKey(Schema.String),
+  secondaryActionId: Schema.optionalKey(Schema.String),
+  secondaryDisabled: Schema.optionalKey(Schema.Boolean),
+  secondaryLabel: Schema.optionalKey(Schema.String),
   icon: Schema.optionalKey(Schema.String),
   secondary: Schema.optionalKey(Schema.String),
   trailingText: Schema.optionalKey(Schema.String),
@@ -1649,6 +1662,7 @@ export const DesktopMacosThreadDetailsOverlaySchema = Schema.Struct({
   height: Schema.Number,
   cornerRadius: Schema.Number,
   sections: Schema.Array(DesktopMacosThreadDetailsSectionSchema),
+  occludedRects: Schema.optionalKey(Schema.Array(DesktopMacosOverlayCutoutRectSchema)),
 });
 export type DesktopMacosThreadDetailsOverlay = typeof DesktopMacosThreadDetailsOverlaySchema.Type;
 

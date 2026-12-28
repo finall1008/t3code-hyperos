@@ -13,6 +13,7 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { ComposerContextLabel } from "./ComposerContextLabel";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { type M, msg, T, useGT, useMessages } from "gt-react";
 import { FolderGit2Icon, FolderGitIcon, FolderIcon, PlusIcon, ScaleIcon } from "lucide-react";
 import {
@@ -94,6 +95,8 @@ import { MiddleTruncate } from "./ui/middle-truncate";
 import { ComposerSurface } from "./chat/ComposerSurface";
 import { useComposerMenuProps } from "./chat/composerEventScope";
 import { cn } from "~/lib/utils";
+import { showMacosNativeMenu } from "~/lib/macosNativeMenu";
+import { useShouldUseMacosNativeDropdownMenu } from "~/lib/macosNativeUi";
 
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -259,6 +262,7 @@ const RunContextSelector = memo(function RunContextSelector({
   const gt = useGT();
   const m = useMessages();
   const [menuOpen, setMenuOpen] = useState(false);
+  const useNativeDropdownMenu = useShouldUseMacosNativeDropdownMenu();
   const setEnvironmentPinned = useSetEnvironmentPinned();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const pinShortcutLabel = shortcutLabelForCommand(keybindings, "thread.pin");
@@ -384,6 +388,137 @@ const RunContextSelector = memo(function RunContextSelector({
       >
         {triggerContent}
       </span>
+    );
+  }
+
+  if (isPanel && useNativeDropdownMenu) {
+    const openNativeContextMenu = async (
+      anchor: HTMLElement | null,
+      source?: ContextMenuSource,
+    ) => {
+      const items: ContextMenuItem<string>[] = [];
+
+      if (showMachineMenu) {
+        items.push({
+          id: "header:run-on",
+          label: gt`Run on`,
+          header: true,
+        });
+        if (onAutoEnvironment) {
+          items.push({
+            id: "env:auto",
+            label: autoEnvironmentLabel ?? gt`Auto balance`,
+            icon: "scale",
+            checked: Boolean(autoEnvironmentLabel),
+            disabled: envLocked,
+          });
+        }
+        const machineIcon = (machine: EnvironmentOption["machine"]) =>
+          machine === "server" || machine === "cloud" || machine === "linux" ? "server" : "laptop";
+        orderedEnvironments.forEach((env, index) => {
+          const showPinnedBreak = isPinnedSectionBoundary(
+            orderedEnvironments,
+            index,
+            (candidate) => candidate.pinned === true,
+          );
+          items.push({
+            id: `env:${env.environmentId}`,
+            label: env.label,
+            icon: machineIcon(env.machine),
+            checked: !autoEnvironmentLabel && env.environmentId === environmentId,
+            disabled: envLocked || (!onEnvironmentChange && env.environmentId !== environmentId),
+            ...(showPinnedBreak ? { separatorBefore: true } : {}),
+          });
+        });
+        if (addTargets.length > 0) {
+          items.push({
+            id: "add-to-machine",
+            label: gt`Add to another machine`,
+            icon: "plus",
+            separatorBefore: true,
+            children: addTargets.map((target) => ({
+              id: `add:${target.environmentId}`,
+              label: target.label,
+              icon: machineIcon(target.machine),
+            })),
+          });
+        }
+      }
+
+      if (showWorkspaceMenu) {
+        items.push({
+          id: "header:workspace",
+          label: gt`Workspace`,
+          header: true,
+          ...(items.length > 0 ? { separatorBefore: true } : {}),
+        });
+        items.push({
+          id: "workspace:local",
+          label: resolveCurrentWorkspaceLabel(activeWorktreePath, m),
+          icon: "folder",
+          checked: effectiveEnvMode === "local",
+          disabled: envModeLocked || forceNewWorktree,
+        });
+        items.push({
+          id: "workspace:worktree",
+          label: resolveEnvModeLabel("worktree", m),
+          icon: "folder-tree",
+          checked: effectiveEnvMode === "worktree",
+          disabled: envModeLocked,
+        });
+        if (previousWorktreeLabel) {
+          items.push({
+            id: "workspace:previous-worktree",
+            label: previousWorktreeLabel,
+            icon: "git-branch",
+            disabled: envModeLocked,
+          });
+        }
+      }
+
+      const selected = await showMacosNativeMenu(items, anchor, source);
+      if (!selected) return;
+      if (selected === "env:auto") {
+        onAutoEnvironment?.();
+        return;
+      }
+      if (selected.startsWith("env:")) {
+        const nextEnvId = selected.slice("env:".length) as EnvironmentId;
+        if (nextEnvId !== environmentId || autoEnvironmentLabel) {
+          onEnvironmentChange?.(nextEnvId);
+        }
+        return;
+      }
+      if (selected.startsWith("add:")) {
+        onAddToMachine(selected.slice("add:".length) as EnvironmentId);
+        return;
+      }
+      if (selected === "workspace:previous-worktree") {
+        onUsePreviousWorktree();
+        return;
+      }
+      if (selected === "workspace:local" || selected === "workspace:worktree") {
+        onEnvModeChange(selected.slice("workspace:".length) as EnvMode);
+      }
+    };
+
+    return (
+      <ThreadDetailsControl
+        part="select"
+        aria-label={panelLabel}
+        aria-haspopup="menu"
+        onContextMenu={handleContextMenu}
+        onClick={(event) =>
+          void openNativeContextMenu(event.currentTarget, event.detail === 0 ? "keyboard" : "mouse")
+        }
+        data-composer-context-control
+        data-composer-shortcut={[
+          showMachineMenu && showEnvironmentPicker ? "composer.host" : "",
+          showWorkspaceMenu && !envModeLocked ? "composer.workspace" : "",
+        ].join(" ")}
+      >
+        {triggerContent}
+      </ThreadDetailsControl>
     );
   }
 

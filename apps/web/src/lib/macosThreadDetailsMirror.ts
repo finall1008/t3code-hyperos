@@ -6,22 +6,17 @@ import type {
 } from "@t3tools/contracts/ipc";
 
 import { registerMacosThreadDetailsHandlers } from "./macosNativeUi";
+import {
+  MACOS_WEB_OVERLAY_OBSERVER_ATTRIBUTES,
+  createMacosOverlayElementTracker,
+  measureMacosOverlayOcclusion,
+} from "./macosOverlayOcclusion";
 import { observeResize } from "./observeResize";
 
 type Tone = NonNullable<DesktopMacosThreadDetailsRow["tone"]>;
 
 const DEFAULT_CORNER_RADIUS = 16;
 const TRANSITION_TRACK_MS = 220;
-
-const BLOCKING_OVERLAY_SELECTOR = [
-  '[data-slot="dialog-backdrop"]',
-  "[data-app-modal]",
-  '[role="dialog"]',
-  '[data-slot="menu-popup"]',
-  '[data-slot="popover-popup"]',
-  '[data-slot="combobox-popup"]',
-  '[data-context-menu="true"]',
-].join(", ");
 
 const EMPTY_OVERLAY: DesktopMacosThreadDetailsOverlay = {
   visible: false,
@@ -43,24 +38,6 @@ function isElementVisible(el: HTMLElement): boolean {
   const style = window.getComputedStyle(el);
   if (style.display === "none" || style.visibility === "hidden") return false;
   return el.getClientRects().length > 0;
-}
-
-function isBlockingOverlayElementVisible(el: HTMLElement): boolean {
-  if (!el.isConnected || el.hidden) return false;
-  const rect = el.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  const style = window.getComputedStyle(el);
-  return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
-}
-
-function hasBlockingWebOverlay(doc: Document, cardElement: HTMLElement): boolean {
-  const candidates = doc.querySelectorAll<HTMLElement>(BLOCKING_OVERLAY_SELECTOR);
-  for (const el of candidates) {
-    // Exclude the ThreadDetailsCard's own popover wrapper when in popover mode.
-    if (el === cardElement || el.contains(cardElement)) continue;
-    if (isBlockingOverlayElementVisible(el)) return true;
-  }
-  return false;
 }
 
 function isSrOnlyElement(el: Element): boolean {
@@ -216,6 +193,46 @@ function extractContextControlRow(
   };
 }
 
+function buildSplitActionRow(
+  primary: HTMLButtonElement,
+  secondary: HTMLButtonElement | undefined,
+  prefix: string,
+  icon: string,
+  ctx: ExtractorContext,
+): DesktopMacosThreadDetailsRow | null {
+  const label = extractVisibleText(primary);
+  if (!label) return null;
+
+  const primaryDisabled = isControlDisabled(primary);
+  const actionId = registerAction(ctx, prefix, primary);
+
+  if (secondary) {
+    const secondaryActionId = registerAction(ctx, `${prefix}-secondary`, secondary);
+    const secondaryDisabled = isControlDisabled(secondary);
+    const secondaryLabel = secondary.getAttribute("aria-label") || undefined;
+    return {
+      kind: "action",
+      label,
+      icon,
+      actionId,
+      secondaryActionId,
+      chevron: "down",
+      ...(primaryDisabled ? { disabled: true } : {}),
+      ...(secondaryDisabled ? { secondaryDisabled: true } : {}),
+      ...(secondaryLabel ? { secondaryLabel } : {}),
+    };
+  }
+
+  return {
+    kind: "action",
+    label,
+    icon,
+    actionId,
+    chevron: hasChevronIcon(primary) ? "down" : "none",
+    ...(primaryDisabled ? { disabled: true } : {}),
+  };
+}
+
 function extractSplitActionBlockRows(
   blockEl: HTMLElement,
   blockId: string,
@@ -231,21 +248,9 @@ function extractSplitActionBlockRows(
     const primary = buttons[0];
     const secondary = buttons[1];
     if (primary) {
-      const label = extractVisibleText(primary);
-      if (label) {
-        const primaryDisabled = isControlDisabled(primary);
-        const clickTarget =
-          primaryDisabled && secondary && !isControlDisabled(secondary) ? secondary : primary;
-        const actionId = registerAction(ctx, blockId, clickTarget);
-        rows.push({
-          kind: "action",
-          label,
-          icon: defaultIcon,
-          actionId,
-          chevron: secondary ? "down" : hasChevronIcon(primary) ? "down" : "none",
-          ...(isControlDisabled(clickTarget) ? { disabled: true } : {}),
-        });
-      }
+      const icon = detectSvgIconName(primary, defaultIcon) ?? defaultIcon;
+      const row = buildSplitActionRow(primary, secondary, blockId, icon, ctx);
+      if (row) rows.push(row);
     }
     return rows;
   }
@@ -313,22 +318,9 @@ function extractGitBlockRows(
     const primary = buttons[0];
     const secondary = buttons[1];
     if (primary) {
-      const label = extractVisibleText(primary);
-      if (label) {
-        const clickTarget =
-          isControlDisabled(primary) && secondary && !isControlDisabled(secondary)
-            ? secondary
-            : primary;
-        const actionId = registerAction(ctx, "git-action", clickTarget);
-        rows.push({
-          kind: "action",
-          label,
-          icon: detectSvgIconName(primary, "git-commit") ?? "git-commit",
-          actionId,
-          chevron: secondary ? "down" : hasChevronIcon(primary) ? "down" : "none",
-          ...(isControlDisabled(clickTarget) ? { disabled: true } : {}),
-        });
-      }
+      const icon = detectSvgIconName(primary, "git-commit") ?? "git-commit";
+      const row = buildSplitActionRow(primary, secondary, "git-action", icon, ctx);
+      if (row) rows.push(row);
     }
   }
 
@@ -830,9 +822,27 @@ function extractGenericBlockRows(
     }
   }
 
+  const consumed = new Set<HTMLElement>(headerConsumed);
   for (const el of blockEl.querySelectorAll<HTMLElement>("button, a[href]")) {
-    if (headerConsumed.has(el) || !isElementVisible(el)) continue;
+    if (consumed.has(el) || !isElementVisible(el)) continue;
     if (el.getAttribute("aria-roledescription") === "sortable") continue;
+
+    const splitGroup = el.closest<HTMLElement>('[role="group"]');
+    if (splitGroup && blockEl.contains(splitGroup) && el instanceof HTMLButtonElement) {
+      const groupButtons = Array.from(
+        splitGroup.querySelectorAll<HTMLButtonElement>("button"),
+      ).filter(isElementVisible);
+      if (groupButtons.length >= 2 && groupButtons[0] === el) {
+        for (const btn of groupButtons) consumed.add(btn);
+        const icon = detectSvgIconName(el, "git-commit") ?? "git-commit";
+        const splitRow = buildSplitActionRow(el, groupButtons[1], blockId, icon, ctx);
+        if (splitRow) {
+          rows.push(splitRow);
+          continue;
+        }
+      }
+    }
+
     const label = extractVisibleText(el);
     if (!label) continue;
     const actionId = registerAction(ctx, blockId, el);
@@ -953,7 +963,8 @@ function extractCardSections(cardElement: HTMLElement): {
 /**
  * Mirrors the live `[data-thread-details-card]` DOM structure and bounds to the native
  * macOS SwiftUI Liquid Glass overlay, forwarding clicks and right-click context menus back
- * to the real DOM controls while yielding automatically whenever a Web modal or popup opens.
+ * to the real DOM controls while keeping the card in native Liquid Glass style across all
+ * popups via spatial occlusion cutouts (never reverting the card to the flat DOM style).
  */
 export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => void {
   const bridge = window.desktopBridge?.macosNativeUi;
@@ -976,59 +987,12 @@ export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => 
     }
   };
 
-  const pushSnapshot = (next: DesktopMacosThreadDetailsOverlay) => {
-    setNativeOverlayActive(next.visible);
+  const pushSnapshot = (next: DesktopMacosThreadDetailsOverlay, hideDomCard: boolean) => {
+    setNativeOverlayActive(hideDomCard);
     const serialized = JSON.stringify(next);
     if (serialized === lastSerialized) return;
     lastSerialized = serialized;
     void bridge.updateThreadDetailsOverlay?.(next).catch(() => undefined);
-  };
-
-  const measureAndSync = () => {
-    if (disposed) return;
-
-    if (!cardElement.isConnected || hasBlockingWebOverlay(doc, cardElement)) {
-      actionMap = new Map();
-      pushSnapshot(EMPTY_OVERLAY);
-      return;
-    }
-
-    const style = window.getComputedStyle(cardElement);
-    if (style.display === "none" || style.visibility === "hidden") {
-      actionMap = new Map();
-      pushSnapshot(EMPTY_OVERLAY);
-      return;
-    }
-
-    const rect = cardElement.getBoundingClientRect();
-    if (rect.width < 20 || rect.height < 20) {
-      actionMap = new Map();
-      pushSnapshot(EMPTY_OVERLAY);
-      return;
-    }
-
-    const extracted = extractCardSections(cardElement);
-    actionMap = extracted.actionMap;
-    if (extracted.sections.length === 0) {
-      pushSnapshot(EMPTY_OVERLAY);
-      return;
-    }
-
-    const parsedRadius = Number.parseFloat(style.borderTopLeftRadius);
-    const cornerRadius =
-      Number.isFinite(parsedRadius) && parsedRadius > 0
-        ? roundHalfPx(parsedRadius)
-        : DEFAULT_CORNER_RADIUS;
-
-    pushSnapshot({
-      visible: true,
-      x: roundHalfPx(rect.left),
-      y: roundHalfPx(rect.top),
-      width: roundHalfPx(rect.width),
-      height: roundHalfPx(rect.height),
-      cornerRadius,
-      sections: extracted.sections,
-    });
   };
 
   const runFrame = () => {
@@ -1044,6 +1008,76 @@ export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => 
     rafId = window.requestAnimationFrame(runFrame);
   };
 
+  const overlayTracker = createMacosOverlayElementTracker(scheduleSync);
+
+  const measureAndSync = () => {
+    if (disposed) return;
+
+    if (!cardElement.isConnected) {
+      overlayTracker.sync([]);
+      actionMap = new Map();
+      pushSnapshot(EMPTY_OVERLAY, false);
+      return;
+    }
+
+    const style = window.getComputedStyle(cardElement);
+    if (style.display === "none" || style.visibility === "hidden") {
+      overlayTracker.sync([]);
+      actionMap = new Map();
+      pushSnapshot(EMPTY_OVERLAY, false);
+      return;
+    }
+
+    const rect = cardElement.getBoundingClientRect();
+    if (rect.width < 20 || rect.height < 20) {
+      overlayTracker.sync([]);
+      actionMap = new Map();
+      pushSnapshot(EMPTY_OVERLAY, false);
+      return;
+    }
+
+    const occlusion = measureMacosOverlayOcclusion(doc, rect, {
+      // Exclude the ThreadDetailsCard's own popover wrapper when in popover mode.
+      shouldIgnore: (el) => el === cardElement || el.contains(cardElement),
+    });
+    overlayTracker.sync(occlusion.trackedElements);
+
+    if (occlusion.fullyOccluded) {
+      actionMap = new Map();
+      // Keep the DOM card hidden while a full-window modal backdrop covers the card so the
+      // original flat DOM style never flashes into view during modal open/close transitions.
+      pushSnapshot(EMPTY_OVERLAY, true);
+      return;
+    }
+
+    const extracted = extractCardSections(cardElement);
+    actionMap = extracted.actionMap;
+    if (extracted.sections.length === 0) {
+      pushSnapshot(EMPTY_OVERLAY, false);
+      return;
+    }
+
+    const parsedRadius = Number.parseFloat(style.borderTopLeftRadius);
+    const cornerRadius =
+      Number.isFinite(parsedRadius) && parsedRadius > 0
+        ? roundHalfPx(parsedRadius)
+        : DEFAULT_CORNER_RADIUS;
+
+    pushSnapshot(
+      {
+        visible: true,
+        x: roundHalfPx(rect.left),
+        y: roundHalfPx(rect.top),
+        width: roundHalfPx(rect.width),
+        height: roundHalfPx(rect.height),
+        cornerRadius,
+        sections: extracted.sections,
+        ...(occlusion.occludedRects.length > 0 ? { occludedRects: occlusion.occludedRects } : {}),
+      },
+      true,
+    );
+  };
+
   const trackTransition = () => {
     transitionUntil = Math.max(transitionUntil, performance.now() + TRANSITION_TRACK_MS);
     scheduleSync();
@@ -1055,7 +1089,22 @@ export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => 
       const target = actionMap.get(actionId);
       if (!target || !target.isConnected || isControlDisabled(target)) return;
       target.scrollIntoView({ block: "nearest" });
-      target.click();
+      if (target instanceof HTMLAnchorElement) {
+        target.click();
+      } else {
+        const targetRect = target.getBoundingClientRect();
+        target.dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            detail: 1,
+            button: 0,
+            clientX: targetRect.left + targetRect.width / 2,
+            clientY: targetRect.top + targetRect.height / 2,
+            view: window,
+          }),
+        );
+      }
       scheduleSync();
     },
     onContextMenu: (x, y) => {
@@ -1099,13 +1148,14 @@ export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => 
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["hidden", "data-open", "data-closed"],
+      attributeFilter: [...MACOS_WEB_OVERLAY_OBSERVER_ATTRIBUTES],
     });
   }
 
   const parentPanel = cardElement.closest<HTMLElement>("[data-thread-details-panel]");
   parentPanel?.addEventListener("transitionstart", trackTransition);
   parentPanel?.addEventListener("transitionend", scheduleSync);
+  doc.body?.addEventListener("transitionend", scheduleSync);
   window.addEventListener("resize", scheduleSync);
   window.addEventListener("scroll", scheduleSync, true);
 
@@ -1115,15 +1165,19 @@ export function attachMacosThreadDetailsMirror(cardElement: HTMLElement): () => 
     disposed = true;
     if (rafId !== 0) window.cancelAnimationFrame(rafId);
     unsubscribeHandlers();
+    overlayTracker.dispose();
     stopResizeObserve();
     cardObserver.disconnect();
     bodyObserver.disconnect();
     parentPanel?.removeEventListener("transitionstart", trackTransition);
     parentPanel?.removeEventListener("transitionend", scheduleSync);
+    doc.body?.removeEventListener("transitionend", scheduleSync);
     window.removeEventListener("resize", scheduleSync);
     window.removeEventListener("scroll", scheduleSync, true);
     actionMap = new Map();
-    setNativeOverlayActive(false);
+    if (doc.documentElement.dataset.macosNativeThreadDetails !== "true") {
+      setNativeOverlayActive(false);
+    }
     void bridge.updateThreadDetailsOverlay?.(EMPTY_OVERLAY).catch(() => undefined);
   };
 }
