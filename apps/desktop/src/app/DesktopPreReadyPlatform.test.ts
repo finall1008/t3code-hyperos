@@ -219,7 +219,7 @@ describe("DesktopPreReadyPlatform", () => {
     );
   });
 
-  it.effect("disables DirectComposition on Windows by default unless opted back in", () => {
+  it.effect("uses scrgb-linear color profile with DirectComposition on Windows by default", () => {
     getSwitchValueMock.mockReturnValue("");
     hasSwitchMock.mockReturnValue(false);
 
@@ -231,21 +231,36 @@ describe("DesktopPreReadyPlatform", () => {
             Layer.provide(DesktopConfig.layerTest({})),
           ),
         );
-        assert.isTrue(
+        assert.isFalse(
           appendSwitchMock.mock.calls.some(([name]) => name === "disable-direct-composition"),
+        );
+        assert.isTrue(
+          appendSwitchMock.mock.calls.some(
+            ([name, value]) => name === "force-color-profile" && value === "scrgb-linear",
+          ),
         );
 
         appendSwitchMock.mockReset();
         yield* Layer.build(
           DesktopPreReadyPlatform.layer.pipe(
             Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
-            Layer.provide(
-              DesktopConfig.layerTest({ T3CODE_WINDOWS_ENABLE_DIRECT_COMPOSITION: "1" }),
-            ),
+            Layer.provide(DesktopConfig.layerTest({ T3CODE_WINDOWS_COLOR_PROFILE: "default" })),
           ),
         );
         assert.isFalse(
-          appendSwitchMock.mock.calls.some(([name]) => name === "disable-direct-composition"),
+          appendSwitchMock.mock.calls.some(([name]) => name === "force-color-profile"),
+        );
+
+        appendSwitchMock.mockReset();
+        hasSwitchMock.mockImplementation((name: string) => name === "force-color-profile");
+        yield* Layer.build(
+          DesktopPreReadyPlatform.layer.pipe(
+            Layer.provide(Layer.succeed(HostProcess.Platform, "win32")),
+            Layer.provide(DesktopConfig.layerTest({})),
+          ),
+        );
+        assert.isFalse(
+          appendSwitchMock.mock.calls.some(([name]) => name === "force-color-profile"),
         );
       }),
     );

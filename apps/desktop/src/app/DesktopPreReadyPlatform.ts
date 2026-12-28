@@ -105,7 +105,7 @@ const LinuxDesktopEntryConfig = Config.all({
 });
 
 const WindowsPlatformConfig = Config.all({
-  enableDirectComposition: trimmedString("T3CODE_WINDOWS_ENABLE_DIRECT_COMPOSITION"),
+  colorProfile: trimmedString("T3CODE_WINDOWS_COLOR_PROFILE"),
 });
 
 /** @public */
@@ -268,13 +268,17 @@ export const make = Effect.gen(function* () {
       Electron.app.commandLine.appendSwitch("use-mock-keychain");
     }
 
-    if (
-      platform === "win32" &&
-      !Option.contains(windowsPlatformConfig.enableDirectComposition, "1") &&
-      !Electron.app.commandLine.hasSwitch("disable-direct-composition")
-    ) {
-      // Prevent Windows 11 ACM + hardware MPO overlay gamma washout on translucent Mica/Acrylic swapchains.
-      Electron.app.commandLine.appendSwitch("disable-direct-composition");
+    if (platform === "win32" && !Electron.app.commandLine.hasSwitch("force-color-profile")) {
+      const requestedProfile = Option.getOrElse(
+        windowsPlatformConfig.colorProfile,
+        () => "scrgb-linear",
+      );
+      const normalizedProfile = requestedProfile.toLowerCase();
+      if (normalizedProfile !== "default" && normalizedProfile !== "off") {
+        // Align Chromium's swapchain with Windows 11 ACM FP16 linear DWM compositing so
+        // translucent Mica/Acrylic layers stay vivid while keeping full GPU DirectComposition.
+        Electron.app.commandLine.appendSwitch("force-color-profile", requestedProfile);
+      }
     }
 
     return { linux, linuxPasswordStoreCommandLine };
