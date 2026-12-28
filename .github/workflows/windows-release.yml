@@ -166,3 +166,71 @@ jobs:
           make_latest: ${{ env.MAKE_LATEST }}
           fail_on_unmatched_files: true
           files: dist-windows/*
+
+      - name: Update Windows in-app update feed pointer
+        if: github.ref_type == 'tag' || inputs.publish_release == true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          POINTER_FILE: windows-latest.json
+        run: |
+          set -euo pipefail
+          rm -f "$POINTER_FILE"
+          RELEASE_JSON="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,name,body,publishedAt)"
+          EXISTING_JSON="$(gh release download update-feed -p "$POINTER_FILE" --repo "$GITHUB_REPOSITORY" -O - 2>/dev/null || true)"
+          RELEASE_JSON="$RELEASE_JSON" EXISTING_JSON="$EXISTING_JSON" APP_VERSION="$APP_VERSION" POINTER_FILE="$POINTER_FILE" node -e '
+            const fs = require("node:fs");
+            const parseVer = (v) => {
+              const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(v || "").trim());
+              return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+            };
+            const isOlder = (next, prev) => {
+              const a = parseVer(next);
+              const b = parseVer(prev);
+              if (!a || !b) return false;
+              for (let i = 0; i < 3; i++) {
+                if (a[i] !== b[i]) return a[i] < b[i];
+              }
+              return false;
+            };
+            const existingRaw = (process.env.EXISTING_JSON || "").trim();
+            if (existingRaw) {
+              try {
+                const existing = JSON.parse(existingRaw);
+                if (isOlder(process.env.APP_VERSION, existing.version)) {
+                  console.log(`Skipping ${process.env.POINTER_FILE} update: existing ${existing.version} (${existing.tag_name}) is newer than ${process.env.APP_VERSION}`);
+                  process.exit(0);
+                }
+              } catch {}
+            }
+            const rel = JSON.parse(process.env.RELEASE_JSON);
+            const payload = {
+              tag_name: rel.tagName,
+              version: process.env.APP_VERSION,
+              name: rel.name || rel.tagName,
+              body: rel.body || "",
+              published_at: rel.publishedAt || new Date().toISOString(),
+            };
+            fs.writeFileSync(process.env.POINTER_FILE, JSON.stringify(payload, null, 2) + "\n", "utf8");
+          '
+          if [ ! -f "$POINTER_FILE" ]; then
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if ! gh release view update-feed --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create update-feed \
+                --repo "$GITHUB_REPOSITORY" \
+                --title "Update Feed Pointers" \
+                --notes "Automated per-platform desktop auto-update pointers. Do not delete." \
+                --prerelease \
+                --latest=false || true
+            fi
+            if gh release upload update-feed "$POINTER_FILE" --repo "$GITHUB_REPOSITORY" --clobber; then
+              echo "Updated update-feed/$POINTER_FILE -> $RELEASE_TAG ($APP_VERSION)"
+              exit 0
+            fi
+            sleep $((attempt * 2))
+          done
+          echo "::error::Failed to upload update-feed/$POINTER_FILE after 3 attempts"
+          exit 1

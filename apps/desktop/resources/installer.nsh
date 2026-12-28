@@ -34,6 +34,23 @@
   Pop $0
 !macroend
 
+!macro customUnInstall
+  # Ensure any companion WinUI 3 host spawned from this install directory has exited
+  # before un.atomicRMDir removes $INSTDIR\resources\windows-winui-host during updates.
+  Push $0
+  ${If} $IsPowerShellAvailable == 0
+  ${AndIf} $PowerShellPath != ""
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", t "$INSTDIR")'
+    nsExec::Exec /TIMEOUT=${POWERSHELL_TIMEOUT_MS} `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.Name -eq 'HyperCode.WinUI.exe' -and $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$env:T3CODE_INSTALL_DIR + '\', [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }"`
+    Pop $0
+    System::Call 'kernel32::SetEnvironmentVariable(t "T3CODE_INSTALL_DIR", p 0)'
+  ${Else}
+    nsExec::Exec `"$SYSDIR\taskkill.exe" /F /IM "HyperCode.WinUI.exe" /FI "USERNAME eq %USERNAME%"`
+    Pop $0
+  ${EndIf}
+  Pop $0
+!macroend
+
 !macro customInstall
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
