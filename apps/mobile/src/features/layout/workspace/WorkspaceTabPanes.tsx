@@ -18,7 +18,8 @@ export function WorkspaceTabPanes<Tab extends string>(props: {
     setVisited([...visited, props.selected]);
   }
   return (
-    <View className="flex-1">
+    // Keep pane-local zIndex overlays (e.g. RecentSearchList) inside the pane layer so they cannot paint over sibling workspace bars.
+    <View collapsable={false} className="flex-1">
       {props.tabs.map((tab) =>
         visited.includes(tab) ? (
           <WorkspaceTabPane

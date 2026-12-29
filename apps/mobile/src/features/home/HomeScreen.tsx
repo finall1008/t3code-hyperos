@@ -428,8 +428,7 @@ export function HomeScreen(props: HomeScreenProps) {
     };
     activationTimerRef.current = setTimeout(poll, 200);
   };
-  const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const rawY = event.nativeEvent.contentOffset.y;
+  const syncHeaderScroll = (rawY: number) => {
     if (props.largeTitle) {
       const clampedY = Math.max(0, Math.min(rawY, LARGE_TITLE_COLLAPSE_DISTANCE));
       const prev = lastTitleScrollYRef.current;
@@ -438,7 +437,6 @@ export function HomeScreen(props: HomeScreenProps) {
         props.largeTitle.scrollY.setValue(clampedY);
       }
     }
-    onFabScroll?.(event);
     if (headerOverlay) {
       const nextScrolled = rawY > 4;
       const prev = lastHeaderScrolledRef.current;
@@ -456,6 +454,11 @@ export function HomeScreen(props: HomeScreenProps) {
         headerOverlay.onScrolledChange(nextScrolled);
       }
     }
+  };
+  const handleListScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const rawY = event.nativeEvent.contentOffset.y;
+    syncHeaderScroll(rawY);
+    onFabScroll?.(event);
     // A shrinking result list clamps the offset; keep the pre-search position for the list's remount.
     if (!hasSearchQuery) {
       workspace?.recordScrollOffset("threads", Math.max(0, rawY + contentTopInset));
@@ -1060,10 +1063,10 @@ export function HomeScreen(props: HomeScreenProps) {
       contentInsetAdjustmentBehavior="never"
       contentInset={Platform.OS === "ios" ? { top: contentTopInset } : undefined}
       contentContainerStyle={{
-        paddingTop: 8,
+        paddingTop: (headerOverlay?.topInset ?? 0) + 8,
         paddingBottom: listPaddingBottom,
-        paddingLeft: contentSideInsets?.left ?? 0,
-        paddingRight: contentSideInsets?.right ?? 0,
+        paddingLeft: (contentSideInsets?.left ?? 0) + androidListGutter,
+        paddingRight: (contentSideInsets?.right ?? 0) + androidListGutter,
       }}
     />
   );
@@ -1072,7 +1075,7 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
-          <View className="flex-1">
+          <View collapsable={false} className="flex-1">
             <View
               className={cn(
                 "flex-1 items-center justify-center px-8",
@@ -1120,8 +1123,10 @@ export function HomeScreen(props: HomeScreenProps) {
     );
   }
 
+  const showLargeTitle =
+    props.largeTitle !== undefined && !props.searchActive && props.searchQuery.length === 0;
   const topSpacer =
-    Platform.OS === "ios" ? undefined : props.largeTitle ? (
+    Platform.OS === "ios" ? undefined : showLargeTitle ? (
       <HomeLargeTitle {...props.largeTitle} />
     ) : (
       <HomeTopContentSpacer />
@@ -1203,10 +1208,10 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">
-          <View className="flex-1">
+          <View collapsable={false} className="flex-1">
             <View
               className="flex-1 items-center justify-center px-4"
-              style={{ paddingBottom: insets.bottom }}
+              style={{ paddingTop: headerOverlay?.topInset, paddingBottom: insets.bottom }}
             >
               {listEmpty}
             </View>
@@ -1223,6 +1228,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <ScreenContent surface="screen">
         <View
           ref={bindContainer}
+          collapsable={false}
           className={cn("flex-1", Platform.OS !== "android" && contentBackground)}
         >
           <SwipeableScrollGateProvider enabled={swipeEnabled} activation={swipeRowActivation}>
@@ -1235,6 +1241,7 @@ export function HomeScreen(props: HomeScreenProps) {
                   settleLaunchSplashHomeRows();
                   shelfAnchor.sync();
                   activateVisibleRows(homeListItems);
+                  syncHeaderScroll(listRef.current?.getState().scroll ?? 0);
                 }}
                 onTouchStart={(event) => trackListTouches(event, true)}
                 onTouchEnd={(event) => trackListTouches(event, false)}

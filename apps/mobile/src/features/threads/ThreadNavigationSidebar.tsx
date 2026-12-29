@@ -924,7 +924,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       surface="drawer"
       contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : "never"}
       contentContainerStyle={{
-        paddingTop: 6,
+        paddingTop: (headerOverlay?.topInset ?? 0) + 6,
         paddingBottom: Platform.OS === "ios" ? iosListPaddingBottom : androidListPaddingBottom,
       }}
     />

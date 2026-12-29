@@ -132,8 +132,9 @@ export function WorkspaceAppBarScope(props: {
       <ScreenHeaderOverlayContext value={overlay}>{props.children}</ScreenHeaderOverlayContext>
       {enabled ? (
         <View
+          collapsable={false}
           pointerEvents="box-none"
-          style={{ position: "absolute", left: 0, right: 0, top: 0 }}
+          style={{ position: "absolute", left: 0, right: 0, top: 0, zIndex: 20 }}
           onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
         >
           <WorkspaceAppBarHost scrolled={scrolled} />
@@ -257,6 +258,7 @@ function WorkspaceAppBarView(
           <AndroidHeaderIconButton
             accessibilityLabel={gt`Close search`}
             icon="arrow.left"
+            glassRevealed={props.floatingScrolled === true}
             onPress={search.onClose}
           />
           {search.field}

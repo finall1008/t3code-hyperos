@@ -1,9 +1,12 @@
 import { useGT } from "gt-react-native";
+import { use, useRef } from "react";
 import {
   I18nManager,
   Platform,
   Pressable,
   type Insets,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type StyleProp,
   type ViewStyle,
   View,
@@ -11,6 +14,7 @@ import {
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
+import { ScreenHeaderOverlayContext } from "../../components/ui/ScreenScrollView";
 import { cn } from "../../lib/cn";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useThreadSearchHistory } from "./useThreadSearchHistory";
@@ -25,7 +29,18 @@ export function RecentSearchList(props: {
 }) {
   const gt = useGT();
   const { queries, clear } = useThreadSearchHistory();
+  const headerOverlay = Platform.OS === "android" ? use(ScreenHeaderOverlayContext) : null;
+  const lastScrolledRef = useRef<boolean | null>(null);
   if (!props.active || queries.length === 0) return null;
+
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!headerOverlay) return;
+    const nextScrolled = event.nativeEvent.contentOffset.y > 4;
+    if (lastScrolledRef.current !== nextScrolled) {
+      lastScrolledRef.current = nextScrolled;
+      headerOverlay.onScrolledChange(nextScrolled);
+    }
+  };
 
   const horizontalPadding = Platform.OS === "ios" && props.surface !== "drawer" ? 30 : 20;
   // Android paints the drawer with the screen color, so only other drawers need thread-hover.
@@ -48,6 +63,8 @@ export function RecentSearchList(props: {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="none"
         showsVerticalScrollIndicator={false}
+        scrollEventThrottle={headerOverlay ? 16 : undefined}
+        onScroll={headerOverlay ? handleScroll : undefined}
         contentInsetAdjustmentBehavior={props.contentInsetAdjustmentBehavior}
         contentInset={props.contentInset}
         contentContainerStyle={props.contentContainerStyle}

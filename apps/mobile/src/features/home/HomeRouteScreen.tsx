@@ -77,7 +77,9 @@ export function HomeRouteScreen() {
   useEffect(() => (listAlone ? reviewPrompt.threadListShown() : undefined), [listAlone]);
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [androidSearchActive, setAndroidSearchActive] = useState(false);
+  const [androidSearchActive, setAndroidSearchActive] = useState(
+    () => primarySidebarSearchQuery.length > 0,
+  );
   const searchQuery =
     Platform.OS === "android" ? primarySidebarSearchQuery : (threadsTab?.query ?? localSearchQuery);
   const searchActive =
