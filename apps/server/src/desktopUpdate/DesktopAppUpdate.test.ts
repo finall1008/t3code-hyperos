@@ -203,4 +203,27 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
       yield* Fiber.interrupt(retry);
     }),
   );
+
+  it.effect("returns currentVersion cleanly without a commit token when already up to date", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeHarness({
+        reports: (requestId) => [
+          report(requestId, makeState({ status: "checking" })),
+          report(requestId, makeState({ status: "up-to-date", currentVersion: "1.2.3" }), {
+            outcome: "up-to-date",
+          }),
+        ],
+      });
+      const result = yield* service.run(() => Effect.void, { targetVersion: "1.2.4" });
+      expect(result).toEqual({
+        targetVersion: "1.2.3",
+        method: "desktop-app",
+      });
+
+      const followUp = yield* service
+        .run(() => Effect.void, { targetVersion: "1.2.4" })
+        .pipe(Effect.flip);
+      expect(followUp.reason).not.toBe("A desktop app update is already in progress.");
+    }),
+  );
 });

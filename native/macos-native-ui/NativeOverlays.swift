@@ -267,19 +267,21 @@ private struct TitlebarControlsOverlayView: View {
     store.height > 20 ? store.height : 32
   }
 
+  private var capsuleContent: some View {
+    buttonStrip
+      .padding(.horizontal, store.buttons.count == 1 ? 0 : 3)
+      .frame(minWidth: capsuleHeight, minHeight: capsuleHeight, maxHeight: capsuleHeight)
+  }
+
   var body: some View {
     Group {
       if #available(macOS 26.0, *) {
         GlassEffectContainer(spacing: 4) {
-          buttonStrip
-            .padding(.horizontal, 3)
-            .frame(minHeight: capsuleHeight, maxHeight: capsuleHeight)
+          capsuleContent
             .glassEffect(.regular.interactive(), in: .capsule)
         }
       } else {
-        buttonStrip
-          .padding(.horizontal, 3)
-          .frame(minHeight: capsuleHeight, maxHeight: capsuleHeight)
+        capsuleContent
           .background(
             VisualEffectBackdropView(material: .hudWindow, blendingMode: .withinWindow)
               .clipShape(Capsule())
@@ -362,7 +364,12 @@ final class TitlebarControlsOverlayController {
     }
   }
 
-  private var overlays: [ObjectIdentifier: MountedOverlay] = [:]
+  private struct OverlayKey: Hashable {
+    let contentViewId: ObjectIdentifier
+    let slotId: String
+  }
+
+  private var overlays: [OverlayKey: MountedOverlay] = [:]
   private var explicitIsDark: Bool?
 
   private init() {}
@@ -379,7 +386,7 @@ final class TitlebarControlsOverlayController {
       return
     }
 
-    let key = ObjectIdentifier(contentView)
+    let key = OverlayKey(contentViewId: ObjectIdentifier(contentView), slotId: payload.slotId)
     let shouldShow = payload.visible && !payload.buttons.isEmpty && payload.width > 0 && payload.height > 0
 
     if !shouldShow {
@@ -395,7 +402,7 @@ final class TitlebarControlsOverlayController {
       return
     }
 
-    let mounted = ensureOverlay(for: contentView, window: window, initialPayload: payload)
+    let mounted = ensureOverlay(for: contentView, window: window, key: key, initialPayload: payload)
     mounted.lastPayload = payload
 
     let dark = explicitIsDark ?? isAppearanceDark(window.effectiveAppearance)
@@ -428,9 +435,9 @@ final class TitlebarControlsOverlayController {
   private func ensureOverlay(
     for contentView: NSView,
     window: NSWindow,
+    key: OverlayKey,
     initialPayload: TitlebarControlsOverlayPayload
   ) -> MountedOverlay {
-    let key = ObjectIdentifier(contentView)
     if let existing = overlays[key] {
       return existing
     }
@@ -439,13 +446,17 @@ final class TitlebarControlsOverlayController {
     store.isDark = explicitIsDark ?? isAppearanceDark(window.effectiveAppearance)
     store.buttons = initialPayload.buttons
 
+    let slotId = key.slotId
     let rootView = TitlebarControlsOverlayView(store: store) { buttonId in
       if ControlCenterController.shared.hapticsEnabled {
         performNativeHaptic("alignment")
       }
       MacUIBridge.shared.emitEvent(
         name: "titlebar-control-action",
-        payload: ["id": buttonId]
+        payload: [
+          "id": buttonId,
+          "slotId": slotId,
+        ]
       )
     }
 

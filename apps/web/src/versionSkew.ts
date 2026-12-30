@@ -86,7 +86,20 @@ export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
   resolve: MessageResolver = mSource,
 ): VersionMismatch | null {
-  return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
+  const environment = serverConfig?.environment;
+  if (!environment) {
+    return null;
+  }
+  if (environment.desktopUpdateAvailableVersion !== undefined) {
+    return environment.desktopUpdateAvailableVersion === null
+      ? null
+      : resolveVersionMismatch(
+          environment.serverVersion,
+          environment.desktopUpdateAvailableVersion,
+          resolve,
+        );
+  }
+  return resolveVersionMismatch(environment.serverVersion, APP_VERSION, resolve);
 }
 
 export function resolveServerSelfUpdateCapability(

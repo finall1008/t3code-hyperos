@@ -683,4 +683,48 @@ describe("DesktopRemoteUpdates", () => {
       }),
     );
   });
+
+  it.effect(
+    "reports up-to-date on a same-track request when another platform's targetVersion is ahead",
+    () => {
+      const harness = makeHarness({ appVersion: "0.1.20" });
+
+      return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(requests, { ...request("req-win-current"), targetVersion: "0.1.21" });
+          yield* settle;
+          harness.emit("update-not-available");
+          yield* settle;
+
+          const terminals = terminalReports(reports);
+          assert.deepEqual(
+            terminals.map((report) => [report.requestId, report.outcome, report.reason]),
+            [["req-win-current", "up-to-date", undefined]],
+          );
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "prepares a newer build from this platform's own feed even when below a same-track targetVersion",
+    () => {
+      const harness = makeHarness({
+        appVersion: "0.1.20",
+        checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "0.1.21" })),
+        downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "0.1.21" })),
+      });
+
+      return runRemoteUpdatesTest(harness, ({ requests, takeTerminalReport }) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(requests, { ...request("req-win-newer"), targetVersion: "0.1.22" });
+          yield* TestClock.adjust("1 second");
+          const prepared = yield* takeTerminalReport;
+          assert.equal(prepared.outcome, "ready-to-install");
+          assert.equal(prepared.state.downloadedVersion, "0.1.21");
+        }),
+      );
+    },
+  );
 });

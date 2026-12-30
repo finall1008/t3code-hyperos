@@ -304,6 +304,11 @@ export const ExecutionEnvironmentDescriptor = Schema.Struct({
    * for it or report it as failing. Absent on older servers and until two days are measured.
    */
   alwaysOn: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Newer desktop release reported by this host's own platform update feed, or null when the
+   * desktop host currently has no newer build. Absent on non-desktop and older servers.
+   */
+  desktopUpdateAvailableVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   capabilities: ExecutionEnvironmentCapabilities,
 });
 export type ExecutionEnvironmentDescriptor = typeof ExecutionEnvironmentDescriptor.Type;

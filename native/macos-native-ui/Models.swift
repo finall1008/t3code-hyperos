@@ -372,6 +372,7 @@ struct OverlayCutoutRectModel: Equatable {
 }
 
 struct TitlebarControlsOverlayPayload: Equatable {
+  let slotId: String
   let visible: Bool
   let x: Double
   let y: Double
@@ -382,6 +383,10 @@ struct TitlebarControlsOverlayPayload: Equatable {
   let occludedRects: [OverlayCutoutRectModel]
 
   static func parse(_ dict: [String: Any]) -> TitlebarControlsOverlayPayload {
+    let slotId =
+      (dict["slotId"] as? String)
+      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .flatMap { $0.isEmpty ? nil : $0 } ?? "primary"
     let visible = (dict["visible"] as? Bool) ?? false
     let x = doubleValue(dict["x"]) ?? 0.0
     let y = doubleValue(dict["y"]) ?? 0.0
@@ -394,6 +399,7 @@ struct TitlebarControlsOverlayPayload: Equatable {
     let rawOccluded = (dict["occludedRects"] as? [[String: Any]]) ?? []
     let occludedRects = rawOccluded.compactMap { OverlayCutoutRectModel.parse($0) }
     return TitlebarControlsOverlayPayload(
+      slotId: slotId,
       visible: visible,
       x: x,
       y: y,

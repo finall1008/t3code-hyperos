@@ -332,6 +332,7 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as RpcInstrumentation from "./observability/RpcInstrumentation.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
+import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
@@ -573,17 +574,23 @@ const withLateConfigDiscovery = <E, R>(
           case "providerStatuses":
             return [{ ...current, providers: event.payload.providers }, [event]];
           case "settingsUpdatedWithLabel": {
-            const { settings, ...telemetryStatus } = event.event.payload;
+            const { settings, desktopUpdateAvailableVersion, ...telemetryStatus } =
+              event.event.payload;
+            const environment =
+              desktopUpdateAvailableVersion === undefined
+                ? current.environment
+                : { ...current.environment, desktopUpdateAvailableVersion };
             const updated = {
               ...current,
+              environment,
               settings,
               observability: { ...current.observability, ...telemetryStatus },
             };
-            if (event.label === current.environment.label) return [updated, [event.event]];
+            if (event.label === environment.label) return [updated, [event.event]];
             // Clients read the environment's label from snapshots, so a rename resends one.
             const next = {
               ...updated,
-              environment: { ...current.environment, label: event.label },
+              environment: { ...environment, label: event.label },
             };
             return [next, [{ version: 1, type: "snapshot", config: next }]];
           }
@@ -931,7 +938,7 @@ const withCompactServerConfigStream = (options: {
           ];
         }
         case "settingsUpdated": {
-          const { settings: nextSettings, ...telemetryStatus } = event.payload;
+          const { settings: nextSettings, ...extra } = event.payload;
           if (!options.sparseSettings || lastSentSettings === undefined) {
             return [nextSettings, [event]];
           }
@@ -943,7 +950,7 @@ const withCompactServerConfigStream = (options: {
                 type: "settingsPatched",
                 payload: {
                   ...diffServerSettingsWire(lastSentSettings, nextSettings),
-                  ...telemetryStatus,
+                  ...extra,
                 },
               },
             ],
@@ -2311,6 +2318,9 @@ export const layerServerConfigWsRpc = (options: {
       const projectService = yield* ProjectService.ProjectService;
       const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
+      const desktopTelemetryReceiver = yield* Effect.serviceOption(
+        DesktopTelemetryReceiver.DesktopTelemetryReceiver,
+      );
       const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const hostResources = yield* HostResources.HostResources;
@@ -2814,12 +2824,51 @@ export const layerServerConfigWsRpc = (options: {
                   ),
                 ),
               );
+              const desktopUpdateUpdates =
+                serverConfig.environment.capabilities.desktopAppUpdate === true &&
+                Option.isSome(desktopTelemetryReceiver)
+                  ? Stream.unwrap(
+                      desktopTelemetryReceiver.value.desktopUpdates.pipe(
+                        Effect.map(({ latest, changes }) => {
+                          const snapshotAvailableVersion =
+                            serverConfig.environment.desktopUpdateAvailableVersion ?? null;
+                          const initial = Option.match(latest, {
+                            onNone: () => Stream.empty,
+                            onSome: (report) => Stream.make(report),
+                          });
+                          return Stream.concat(initial, changes).pipe(
+                            Stream.map((report) =>
+                              ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+                                report.state,
+                                serverConfig.environment.serverVersion,
+                              ),
+                            ),
+                            (versions) =>
+                              Stream.concat(Stream.make(snapshotAvailableVersion), versions),
+                            Stream.changes,
+                            Stream.drop(1),
+                            Stream.map((desktopUpdateAvailableVersion) => ({
+                              desktopUpdateAvailableVersion,
+                            })),
+                          );
+                        }),
+                      ),
+                    ).pipe(
+                      Stream.mapEffect((extra) =>
+                        serverSettings.getSettings.pipe(
+                          Effect.tap((settings) => Ref.set(lastSettings, settings)),
+                          Effect.catch(() => Ref.get(lastSettings)),
+                          Effect.map((settings) => ({ settings, extra })),
+                        ),
+                      ),
+                    )
+                  : Stream.empty;
               const settingsUpdates = Stream.merge(
                 settingsChanges.pipe(
                   Stream.tap((settings) => Ref.set(lastSettings, settings)),
                   Stream.map((settings) => ({ settings, extra: {} })),
                 ),
-                telemetryUpdates,
+                Stream.merge(telemetryUpdates, desktopUpdateUpdates),
               ).pipe(
                 Stream.map(({ settings, extra }) => ({
                   version: 1 as const,

@@ -46,20 +46,26 @@ import { preloadThreadTerminalDrawer } from "../PersistentThreadTerminals";
 /** Matches the right inset of `ThreadPanelHeaderControl`. */
 const THREAD_PANEL_HEADER_INSET_PX = 12;
 
-const EMPTY_TITLEBAR_OVERLAY: DesktopMacosTitlebarControlsOverlay = {
-  visible: false,
-  x: 0,
-  y: 0,
-  width: 0,
-  height: 0,
-  buttons: [],
-};
+const DEFAULT_NATIVE_OVERLAY_SLOT_ID = "primary";
+
+function createEmptyTitlebarOverlay(slotId: string): DesktopMacosTitlebarControlsOverlay {
+  return {
+    slotId,
+    visible: false,
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    buttons: [],
+  };
+}
 
 function roundHalfPx(value: number): number {
   return Math.round(value * 2) / 2;
 }
 
 export interface PanelLayoutControlsProps {
+  nativeOverlaySlotId?: string;
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
   showRightPanelControl?: boolean;
@@ -80,6 +86,7 @@ export interface PanelLayoutControlsProps {
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
+  nativeOverlaySlotId = DEFAULT_NATIVE_OVERLAY_SLOT_ID,
   showThreadPanelControl = true,
   showTerminalControl = true,
   showRightPanelControl = true,
@@ -108,7 +115,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   const shouldBridgeNative =
     useShouldUseMacosNativeTitlebarControls() &&
     isMainWindow &&
-    showRightPanelControl &&
+    (showRightPanelControl || nativeOverlaySlotId !== DEFAULT_NATIVE_OVERLAY_SLOT_ID) &&
     !backgroundThread;
   const [nativeOverlayActive, setNativeOverlayActive] = useState(shouldBridgeNative);
 
@@ -154,6 +161,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
 
   const handleNativeControlAction = useEffectEvent((id: string) => {
     if (id === "thread-details") {
+      if (!showThreadPanelControl) return;
       if (threadPanelPresentation === "popover") {
         const toggleBtn = containerRef.current?.querySelector<HTMLButtonElement>(
           "[data-thread-panel-toggle] button",
@@ -167,24 +175,27 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       return;
     }
     if (id === "terminal") {
-      if (!terminalAvailable) return;
+      if (!showTerminalControl || !terminalAvailable) return;
       preloadThreadTerminalDrawer();
       onToggleTerminal();
       return;
     }
     if (id === "right-panel") {
-      if (!rightPanelAvailable) return;
+      if (!showRightPanelControl || !rightPanelAvailable) return;
       onToggleRightPanel();
     }
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the primary titlebar pill geometry and button state to the native macOS SwiftUI Liquid Glass overlay
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs the titlebar pill geometry and button state to the native macOS SwiftUI Liquid Glass overlay
   useEffect(() => {
     if (!shouldBridgeNative) return;
     const bridge = window.desktopBridge?.macosNativeUi;
     const container = containerRef.current;
     if (!bridge?.updateTitlebarControlsOverlay || !container) return;
 
+    const emptyOverlay = createEmptyTitlebarOverlay(nativeOverlaySlotId);
+    const chatColumn = container.closest<HTMLElement>("[data-chat-column]");
+    const header = container.closest<HTMLElement>("header");
     let disposed = false;
     let rafId = 0;
     let lastSerialized = "";
@@ -212,19 +223,29 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       if (disposed) return;
       if (!container.isConnected || currentButtons.length === 0) {
         overlayTracker.sync([]);
-        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        pushState(emptyOverlay, false);
+        return;
+      }
+      if (
+        chatColumn !== null &&
+        (chatColumn.hasAttribute("inert") ||
+          chatColumn.getAttribute("data-chat-column-maximized-away") === "true" ||
+          chatColumn.getBoundingClientRect().width < 4)
+      ) {
+        overlayTracker.sync([]);
+        pushState(emptyOverlay, false);
         return;
       }
       const style = window.getComputedStyle(container);
       if (style.display === "none" || style.visibility === "hidden") {
         overlayTracker.sync([]);
-        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        pushState(emptyOverlay, false);
         return;
       }
       const rect = container.getBoundingClientRect();
       if (rect.width < 4 || rect.height < 4) {
         overlayTracker.sync([]);
-        pushState(EMPTY_TITLEBAR_OVERLAY, false);
+        pushState(emptyOverlay, false);
         return;
       }
       const occlusion = measureMacosOverlayOcclusion(ownerDocument, rect, {
@@ -233,11 +254,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       });
       overlayTracker.sync(occlusion.trackedElements);
       if (occlusion.fullyOccluded) {
-        pushState(EMPTY_TITLEBAR_OVERLAY, true);
+        pushState(emptyOverlay, true);
         return;
       }
       pushState(
         {
+          slotId: nativeOverlaySlotId,
           visible: true,
           x: roundHalfPx(rect.left),
           y: roundHalfPx(rect.top),
@@ -255,14 +277,16 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       scheduleMeasure();
     };
 
-    const unsubscribeAction = registerMacosTitlebarControlHandler((id) => {
+    const unsubscribeAction = registerMacosTitlebarControlHandler((id, slotId) => {
+      if (slotId !== undefined && slotId !== nativeOverlaySlotId) return;
       handleNativeControlAction(id);
     });
 
-    const stopResizeObserve = observeResize(
-      [container, ownerDocument.documentElement],
-      scheduleMeasure,
-    );
+    const resizeTargets = new Set<Element>([container, ownerDocument.documentElement]);
+    if (container.parentElement) resizeTargets.add(container.parentElement);
+    if (header) resizeTargets.add(header);
+    if (chatColumn) resizeTargets.add(chatColumn);
+    const stopResizeObserve = observeResize([...resizeTargets], scheduleMeasure);
     const bodyObserver = new MutationObserver(scheduleMeasure);
     if (ownerDocument.body) {
       bodyObserver.observe(ownerDocument.body, {
@@ -290,9 +314,9 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       window.removeEventListener("resize", scheduleMeasure);
       window.removeEventListener("scroll", scheduleMeasure, true);
       setNativeOverlayActive(false);
-      void bridge.updateTitlebarControlsOverlay?.(EMPTY_TITLEBAR_OVERLAY).catch(() => undefined);
+      void bridge.updateTitlebarControlsOverlay?.(emptyOverlay).catch(() => undefined);
     };
-  }, [shouldBridgeNative, ownerDocument]);
+  }, [shouldBridgeNative, ownerDocument, nativeOverlaySlotId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes updated button active/disabled flags to the mounted native macOS titlebar overlay without tearing it down
   useEffect(() => {
@@ -378,7 +402,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
       ref={containerRef}
       className={cn(
         "flex h-full shrink-0 items-center gap-1 [-webkit-app-region:no-drag]",
-        effectiveNativeOverlayActive && "opacity-0 pointer-events-none",
+        effectiveNativeOverlayActive && "min-w-8 justify-center opacity-0 pointer-events-none",
       )}
       data-panel-layout-controls
     >
@@ -501,7 +525,12 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
       )}
       data-workspace-titlebar-controls
     >
-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
+      <PanelLayoutControls
+        {...props}
+        nativeOverlaySlotId="thread-header"
+        showTerminalControl={false}
+        showRightPanelControl={false}
+      />
     </div>
   );
 }

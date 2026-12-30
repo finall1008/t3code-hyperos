@@ -41,7 +41,11 @@ import {
   canUpdateEnvironmentProvider,
   supportsEnvironmentUpdate,
 } from "./environment-maintenance";
-import { environmentReleaseCheckAtom, releaseCheckValue } from "./environmentUpdateCheck";
+import {
+  environmentReleaseCheckAtom,
+  releaseCheckValue,
+  resolveDesktopEnvironmentReleaseCheck,
+} from "./environmentUpdateCheck";
 
 export function SettingsEnvironmentDetailRouteScreen({
   route,
@@ -105,7 +109,15 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
   const busy = providerUpdateBlocked || providerBusy || updatingProviders.size > 0;
   const disabled = !allowed || busy;
   const version = config?.environment.serverVersion;
-  const checkedRelease = release?.fromVersion === version ? release : null;
+  const desktopRelease = config ? resolveDesktopEnvironmentReleaseCheck(config.environment) : null;
+  const checkedRelease =
+    desktopRelease !== null
+      ? desktopRelease.targetVersion !== null || release?.fromVersion === version
+        ? desktopRelease
+        : null
+      : release?.fromVersion === version
+        ? release
+        : null;
   const capabilities = config?.environment.capabilities;
   const managedPolicy = config?.managedPolicy;
   const supportUrl = managedPolicy?.supportUrl;
@@ -371,9 +383,12 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
                       loading={pending === "check"}
                       onPress={() => {
                         if (disabled) return;
-                        const fromVersion = config.environment.serverVersion;
+                        const { serverVersion, desktopUpdateAvailableVersion } = config.environment;
                         void run("check", async () => {
-                          const exit = await checkRelease(async () => fromVersion);
+                          const exit = await checkRelease(async () => ({
+                            serverVersion,
+                            desktopUpdateAvailableVersion,
+                          }));
                           // `run` owns the error message, so a failed lookup rethrows to it.
                           if (Exit.isFailure(exit)) throw Cause.squash(exit.cause);
                         });

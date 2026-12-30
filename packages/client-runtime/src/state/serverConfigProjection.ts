@@ -192,7 +192,7 @@ export function expandServerConfigStreamEvent(
     }
     case "settingsPatched": {
       if (currentConfig === undefined) return event;
-      const { set, reset, ...telemetryStatus } = event.payload;
+      const { set, reset, ...extra } = event.payload;
       return {
         version: 1,
         type: "settingsUpdated",
@@ -201,7 +201,7 @@ export function expandServerConfigStreamEvent(
             set,
             ...(reset === undefined ? {} : { reset }),
           }),
-          ...telemetryStatus,
+          ...extra,
         },
       };
     }
@@ -277,7 +277,7 @@ export function applyServerConfigProjection(
       });
     case "settingsUpdated":
       return Option.map(current, (projection) => {
-        const { telemetry, relayTracingAllowed } = event.payload;
+        const { telemetry, relayTracingAllowed, desktopUpdateAvailableVersion } = event.payload;
         const settings = reuseUnchanged(projection.config.settings, event.payload.settings);
         // A host sends its telemetry status with the push when the status changed.
         const observability = reuseUnchanged(projection.config.observability, {
@@ -285,12 +285,19 @@ export function applyServerConfigProjection(
           ...(telemetry === undefined ? {} : { telemetry }),
           ...(relayTracingAllowed === undefined ? {} : { relayTracingAllowed }),
         });
+        const environment =
+          desktopUpdateAvailableVersion === undefined ||
+          projection.config.environment.desktopUpdateAvailableVersion ===
+            desktopUpdateAvailableVersion
+            ? projection.config.environment
+            : { ...projection.config.environment, desktopUpdateAvailableVersion };
         return {
           config:
             settings === projection.config.settings &&
-            observability === projection.config.observability
+            observability === projection.config.observability &&
+            environment === projection.config.environment
               ? projection.config
-              : { ...projection.config, settings, observability },
+              : { ...projection.config, environment, settings, observability },
           latestEvent: event,
           source: "live",
         };

@@ -8,6 +8,7 @@ import {
   localSwitchBlockReason,
   collectServerUpdateTargets,
   describeUpdateCapsule,
+  describeUpdateEverything,
   finishMachineProviders,
   machineProviderFailure,
   resolveUpdateRunMachineStatus,
@@ -117,6 +118,57 @@ describe("collectServerUpdateTargets", () => {
       ["manual", "needs a manual update"],
       ["wsl-backend", "update T3 Code on that machine"],
     ]);
+  });
+
+  it("uses desktopUpdateAvailableVersion on desktop-managed hosts instead of the local platform version", () => {
+    const withDesktopFeed = (
+      base: UpdateEverythingMachine,
+      desktopUpdateAvailableVersion: string | null,
+    ): UpdateEverythingMachine => ({
+      ...base,
+      serverConfig: {
+        ...base.serverConfig!,
+        environment: {
+          ...base.serverConfig!.environment,
+          desktopUpdateAvailableVersion,
+        },
+      },
+    });
+
+    const { targets, skipped } = collectServerUpdateTargets(
+      [
+        withDesktopFeed(machine("win-current", "0.1.20", "desktop-managed"), null),
+        withDesktopFeed(machine("win-update", "0.1.20", "desktop-managed"), "0.1.21"),
+        withDesktopFeed(machine("win-ahead-feed", "0.1.22", "desktop-managed"), "0.1.23"),
+        machine("legacy-desktop", "0.1.20", "desktop-managed"),
+      ],
+      "0.1.22",
+    );
+
+    expect(targets.map((target) => [target.serverLabel, target.targetVersion])).toEqual([
+      ["win-update", "0.1.21"],
+      ["win-ahead-feed", "0.1.23"],
+      ["legacy-desktop", "0.1.22"],
+    ]);
+    expect(skipped).toEqual([]);
+
+    const singleDesktopPlan = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: [targets[0]!],
+      providerMachines: [],
+      skipped: [],
+    });
+    expect(singleDesktopPlan.version).toBe("0.1.21");
+
+    const mixedPlan = describeUpdateEverything({
+      localVersion: null,
+      localMachines: [],
+      servers: [targets[0]!, targets[1]!],
+      providerMachines: [],
+      skipped: [],
+    });
+    expect(mixedPlan.version).toBeNull();
   });
 });
 
@@ -437,6 +489,18 @@ describe("resolveRestoredRetry", () => {
     expect(describeUpdateCapsule(run, [{ ...view, restoredRetry: null }], null, 0).action).toBe(
       "dismiss",
     );
+
+    const winDesktopUpToDate: UpdateEverythingMachine = {
+      ...machine("win", "0.1.10", "desktop-managed"),
+      serverConfig: {
+        ...machine("win", "0.1.10", "desktop-managed").serverConfig!,
+        environment: {
+          ...machine("win", "0.1.10", "desktop-managed").serverConfig!.environment,
+          desktopUpdateAvailableVersion: null,
+        },
+      },
+    };
+    expect(resolveRestoredRetry(restored("win"), [winDesktopUpToDate])).toBeNull();
   });
 });
 

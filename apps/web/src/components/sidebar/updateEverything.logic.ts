@@ -112,9 +112,18 @@ export function collectServerUpdateTargets(
   for (const machine of machines) {
     const config = machine.serverConfig;
     if (machine.hostedByThisApp) continue;
+    const selfUpdate = resolveServerSelfUpdateCapability(config);
+    const desktopAvailable =
+      selfUpdate === "desktop-managed"
+        ? config?.environment.desktopUpdateAvailableVersion
+        : undefined;
+    if (desktopAvailable === null) {
+      continue;
+    }
+    const machineTargetVersion = desktopAvailable ?? targetVersion;
     if (
       config !== null &&
-      resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
+      resolveVersionMismatch(config.environment.serverVersion, machineTargetVersion) === null
     ) {
       continue;
     }
@@ -125,10 +134,9 @@ export function collectServerUpdateTargets(
       skip(unavailable ?? resolve(msg("not connected")));
       continue;
     }
-    const selfUpdate = resolveServerSelfUpdateCapability(config);
     const managedDenial = managedMachineUpdateDenial(
       config,
-      selfUpdate === "desktop-managed" ? undefined : targetVersion,
+      selfUpdate === "desktop-managed" ? undefined : machineTargetVersion,
       resolve,
     );
     if (managedDenial !== undefined) {
@@ -148,7 +156,7 @@ export function collectServerUpdateTargets(
     // A desktop app installs its own track's newest release. Nightly builds run ahead of Stable, so a
     // Nightly host behind a Stable target has something newer; a Stable host may not.
     if (
-      serverChannel !== cliReleaseChannelOf(targetVersion) &&
+      serverChannel !== cliReleaseChannelOf(machineTargetVersion) &&
       (selfUpdate !== "desktop-managed" || serverChannel === "stable")
     ) {
       skip(resolve(msg`on the ${{ channel: serverChannel }} channel`));
@@ -160,7 +168,7 @@ export function collectServerUpdateTargets(
       selfUpdate,
       installation: config.environment.capabilities.serverInstallation,
       desktopAppUpdate,
-      targetVersion,
+      targetVersion: machineTargetVersion,
     };
     targets.push(target);
   }
@@ -1141,12 +1149,13 @@ export function describeUpdateEverything(
       resolve,
     ) ?? resolve(msg`Update ${{ items: "" }}`);
 
+  const uniqueServerVersions = new Set(plan.servers.map((server) => server.targetVersion));
+  const sharedServerVersion =
+    uniqueServerVersions.size === 1 ? plan.servers[0]!.targetVersion : null;
+
   return {
     summary,
-    version:
-      plan.localVersion ??
-      plan.servers.find((server) => server.selfUpdate !== "desktop-managed")?.targetVersion ??
-      null,
+    version: plan.localVersion ?? sharedServerVersion,
     providerCount,
     rows: Array.from(rows.values()),
   };

@@ -1,12 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import type { DesktopUpdateStatusReport } from "@t3tools/contracts/resourceTelemetry";
 import { expect, it } from "@effect/vitest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -19,6 +23,7 @@ import {
   RELAY_URL_SECRET,
 } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 
@@ -367,5 +372,141 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
         expect(disabled.capabilities.agentActivityPublishing).toBe(false);
       }).pipe(Effect.provide(layerTest));
     }),
+  );
+
+  it.effect(
+    "reports desktopUpdateAvailableVersion from desktop telemetry when desktopAppUpdate is enabled",
+    () =>
+      Effect.gen(function* () {
+        const makeDesktopUpdateState = (
+          overrides: Partial<DesktopUpdateState> = {},
+        ): DesktopUpdateState => ({
+          enabled: true,
+          status: "up-to-date",
+          channel: "latest",
+          currentVersion: "0.1.20",
+          hostArch: "x64",
+          appArch: "x64",
+          runningUnderArm64Translation: false,
+          availableVersion: null,
+          downloadedVersion: null,
+          releaseNotes: [],
+          downloadPercent: null,
+          checkedAt: null,
+          message: null,
+          errorContext: null,
+          canRetry: false,
+          omittedReleaseCount: 0,
+          ...overrides,
+        });
+
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({ status: "available", availableVersion: "0.1.21" }),
+            "0.1.20",
+          ),
+        ).toBe("0.1.21");
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({ status: "downloading", availableVersion: "0.1.21" }),
+            "0.1.20",
+          ),
+        ).toBe("0.1.21");
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({ status: "downloaded", downloadedVersion: "0.1.21" }),
+            "0.1.20",
+          ),
+        ).toBe("0.1.21");
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({
+              status: "error",
+              errorContext: "install",
+              downloadedVersion: "0.1.21",
+            }),
+            "0.1.20",
+          ),
+        ).toBe("0.1.21");
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({
+              status: "error",
+              errorContext: "check",
+              downloadedVersion: "0.1.21",
+            }),
+            "0.1.20",
+          ),
+        ).toBeNull();
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({ status: "available", availableVersion: "0.1.20" }),
+            "0.1.20",
+          ),
+        ).toBeNull();
+        expect(
+          ServerEnvironment.resolveDesktopUpdateAvailableVersion(
+            makeDesktopUpdateState({
+              status: "available",
+              availableVersion: "0.1.21-nightly.20261230.1",
+            }),
+            "0.1.20",
+          ),
+        ).toBeNull();
+
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped();
+        const config = yield* makeServerConfig(baseDir);
+        yield* fs.makeDirectory(config.stateDir, { recursive: true });
+        const readDescriptor = (
+          desktopAppUpdate: boolean,
+          latest: Option.Option<DesktopUpdateStatusReport>,
+        ) =>
+          Effect.gen(function* () {
+            const environment = yield* ServerEnvironment.ServerEnvironment;
+            return yield* environment.getDescriptor;
+          }).pipe(
+            Effect.provide(
+              ServerEnvironment.layer.pipe(
+                Layer.provide(layerEmptySecretStore),
+                Layer.provide(ServerSettings.layerTest()),
+                Layer.provide(
+                  DesktopTelemetryReceiver.layerTest({
+                    desktopUpdates: Effect.succeed({ latest, changes: Stream.empty }),
+                  }),
+                ),
+                Layer.provide(
+                  ServerConfig.layer({
+                    ...config,
+                    mode: "desktop",
+                    desktopTelemetryControlFd: 5,
+                    desktopAppUpdate,
+                  }),
+                ),
+              ),
+            ),
+            Effect.provideService(HostProcess.Environment, {}),
+          );
+
+        expect(
+          (yield* readDescriptor(false, Option.none())).desktopUpdateAvailableVersion,
+        ).toBeUndefined();
+        expect(
+          (yield* readDescriptor(true, Option.none())).desktopUpdateAvailableVersion,
+        ).toBeNull();
+        expect(
+          (yield* readDescriptor(
+            true,
+            Option.some({
+              version: 1,
+              type: "desktopUpdateStatus",
+              state: makeDesktopUpdateState({
+                status: "available",
+                availableVersion: "99.0.0",
+              }),
+            }),
+          )).desktopUpdateAvailableVersion,
+        ).toBe("99.0.0");
+      }),
   );
 });

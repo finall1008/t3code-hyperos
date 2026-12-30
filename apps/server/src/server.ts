@@ -644,9 +644,11 @@ const layerProjectFaviconResolver = ProjectFaviconResolver.layer.pipe(
   Layer.provide(T3ProjectFileLoader.layer),
 );
 
+// ServerEnvironment reads the receiver optionally, so the dependency has to be provided by hand.
 const layerServerEnvironment = ServerEnvironment.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provide(layerServerSettings),
+  Layer.provide(layerDesktopTelemetryReceiver),
 );
 
 const layerAuth = EnvironmentAuth.layer.pipe(

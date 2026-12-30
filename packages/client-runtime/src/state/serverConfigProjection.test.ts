@@ -558,3 +558,56 @@ describe("applyServerConfigProjection usageLimitSourcesUpdated", () => {
     expect(Option.getOrThrow(resnapped).config).toBe(clearedConfig);
   });
 });
+
+describe("applyServerConfigProjection desktopUpdateAvailableVersion", () => {
+  it("applies live desktopUpdateAvailableVersion changes from settingsUpdated and settingsPatched", () => {
+    const initial = applyServerConfigProjection(Option.none(), {
+      version: 1,
+      type: "snapshot",
+      config: {
+        environment: {
+          capabilities: { desktopAppUpdate: true },
+          desktopUpdateAvailableVersion: null,
+        },
+        observability: {},
+        providers: [],
+        settings: DEFAULT_SERVER_SETTINGS,
+      } as unknown as ServerConfig,
+    });
+    const baseConfig = Option.getOrThrow(initial).config;
+    expect(baseConfig.environment.desktopUpdateAvailableVersion).toBeNull();
+
+    const available = applyServerConfigProjection(initial, {
+      version: 1,
+      type: "settingsPatched",
+      payload: { set: {}, desktopUpdateAvailableVersion: "0.1.21" },
+    });
+    const availableConfig = Option.getOrThrow(available).config;
+    expect(availableConfig.environment.desktopUpdateAvailableVersion).toBe("0.1.21");
+    expect(availableConfig.settings).toBe(baseConfig.settings);
+
+    const repeated = applyServerConfigProjection(available, {
+      version: 1,
+      type: "settingsUpdated",
+      payload: {
+        settings: DEFAULT_SERVER_SETTINGS,
+        desktopUpdateAvailableVersion: "0.1.21",
+      },
+    });
+    expect(Option.getOrThrow(repeated).config).toBe(availableConfig);
+
+    const unrelatedSettings = applyServerConfigProjection(available, {
+      version: 1,
+      type: "settingsPatched",
+      payload: { set: {} },
+    });
+    expect(Option.getOrThrow(unrelatedSettings).config).toBe(availableConfig);
+
+    const cleared = applyServerConfigProjection(available, {
+      version: 1,
+      type: "settingsPatched",
+      payload: { set: {}, desktopUpdateAvailableVersion: null },
+    });
+    expect(Option.getOrThrow(cleared).config.environment.desktopUpdateAvailableVersion).toBeNull();
+  });
+});

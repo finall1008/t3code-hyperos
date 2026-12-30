@@ -1593,6 +1593,7 @@ export const DesktopMacosOverlayCutoutRectSchema = Schema.Struct({
 export type DesktopMacosOverlayCutoutRect = typeof DesktopMacosOverlayCutoutRectSchema.Type;
 
 export const DesktopMacosTitlebarControlsOverlaySchema = Schema.Struct({
+  slotId: Schema.optionalKey(Schema.String),
   visible: Schema.Boolean,
   x: Schema.Number,
   y: Schema.Number,
@@ -1674,7 +1675,7 @@ export type DesktopMacosNativeUiEvent =
   | { readonly type: "new-thread" }
   | { readonly type: "hud-action"; readonly actionId: string }
   | { readonly type: "color-changed"; readonly hex: string }
-  | { readonly type: "titlebar-control-action"; readonly id: string }
+  | { readonly type: "titlebar-control-action"; readonly id: string; readonly slotId?: string }
   | { readonly type: "thread-details-action"; readonly actionId: string }
   | { readonly type: "thread-details-context-menu"; readonly x: number; readonly y: number };
 

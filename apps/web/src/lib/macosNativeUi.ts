@@ -16,7 +16,7 @@ let cachedPreferences: DesktopMacosNativeUiPreferences = DEFAULT_MACOS_NATIVE_UI
 
 const preferenceListeners = new Set<() => void>();
 const hudActionHandlers = new Map<string, () => void>();
-const titlebarControlHandlers = new Set<(id: string) => void>();
+const titlebarControlHandlers = new Set<(id: string, slotId?: string) => void>();
 const threadDetailsHandlers = new Set<{
   readonly onAction: (actionId: string) => void;
   readonly onContextMenu: (x: number, y: number) => void;
@@ -195,7 +195,9 @@ export function useShouldUseMacosNativeThreadDetailsCard(): boolean {
   );
 }
 
-export function registerMacosTitlebarControlHandler(handler: (id: string) => void): () => void {
+export function registerMacosTitlebarControlHandler(
+  handler: (id: string, slotId?: string) => void,
+): () => void {
   titlebarControlHandlers.add(handler);
   return () => {
     titlebarControlHandlers.delete(handler);
@@ -286,7 +288,7 @@ function handleNativeUiEvent(event: DesktopMacosNativeUiEvent): void {
     case "color-changed":
       break;
     case "titlebar-control-action":
-      for (const handler of titlebarControlHandlers) handler(event.id);
+      for (const handler of titlebarControlHandlers) handler(event.id, event.slotId);
       break;
     case "thread-details-action":
       for (const handlers of threadDetailsHandlers) handlers.onAction(event.actionId);

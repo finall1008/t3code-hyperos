@@ -5,6 +5,8 @@ import {
   translatableMessage,
 } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,6 +19,27 @@ import { findEnvironmentUpdate } from "./environment-maintenance";
 export interface EnvironmentReleaseCheck {
   readonly fromVersion: string;
   readonly targetVersion: string | null;
+}
+
+export interface EnvironmentReleaseCheckInput {
+  readonly serverVersion: string;
+  readonly desktopUpdateAvailableVersion?: string | null | undefined;
+}
+
+export function resolveDesktopEnvironmentReleaseCheck(
+  environment: EnvironmentReleaseCheckInput,
+): EnvironmentReleaseCheck | null {
+  const available = environment.desktopUpdateAvailableVersion;
+  if (available === undefined) return null;
+  const targetVersion =
+    available !== null &&
+    parseSemver(available) !== null &&
+    parseSemver(environment.serverVersion) !== null &&
+    cliReleaseChannelOf(available) === cliReleaseChannelOf(environment.serverVersion) &&
+    compareSemverVersions(available, environment.serverVersion) > 0
+      ? available
+      : null;
+  return { fromVersion: environment.serverVersion, targetVersion };
 }
 
 export class EnvironmentUpdateCheckError extends Schema.TaggedError<EnvironmentUpdateCheckError>()(
@@ -43,9 +66,19 @@ const asError = (cause: unknown) =>
  * reports through a separate description request.
  */
 export const environmentReleaseCheckAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.fn((readServerVersion: () => Promise<string>) =>
+  Atom.fn((readEnvironment: () => Promise<string | EnvironmentReleaseCheckInput>) =>
     Effect.gen(function* () {
-      const fromVersion = yield* Effect.tryPromise({ try: readServerVersion, catch: asError });
+      const resolved = yield* Effect.tryPromise({ try: readEnvironment, catch: asError });
+      const input: EnvironmentReleaseCheckInput =
+        typeof resolved === "string" ? { serverVersion: resolved } : resolved;
+      const desktopRelease = resolveDesktopEnvironmentReleaseCheck({
+        serverVersion: input.serverVersion,
+        desktopUpdateAvailableVersion: input.desktopUpdateAvailableVersion,
+      });
+      if (desktopRelease !== null) {
+        return desktopRelease;
+      }
+      const fromVersion = input.serverVersion;
       const targetVersion = yield* Effect.tryPromise({
         try: (signal) => findEnvironmentUpdate(fromVersion, signal),
         catch: asError,

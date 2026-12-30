@@ -93,6 +93,12 @@ const FFI_LIBRARY_KEY = "t3-macos-native-ui";
 const OS_VERSION_BUFFER_SIZE = 128;
 const PREFERENCES_FILENAME = "macos-native-ui.json";
 const DEFAULT_REQUEST_TIMEOUT = Duration.minutes(10);
+const DEFAULT_TITLEBAR_CONTROLS_SLOT_ID = "primary";
+
+function resolveTitlebarControlsSlotId(slotId: string | undefined): string {
+  const trimmed = slotId?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_TITLEBAR_CONTROLS_SLOT_ID;
+}
 
 const encodePreferencesJson = Schema.encodeEffect(
   Schema.fromJsonString(DesktopMacosNativeUiPreferencesSchema),
@@ -391,7 +397,7 @@ const make = Effect.gen(function* () {
   const windowOverlays = new WeakMap<
     Electron.BrowserWindow,
     {
-      titlebarControls?: DesktopMacosTitlebarControlsOverlay;
+      titlebarControls?: Map<string, DesktopMacosTitlebarControlsOverlay>;
       threadDetails?: DesktopMacosThreadDetailsOverlay;
     }
   >();
@@ -486,7 +492,15 @@ const make = Effect.gen(function* () {
         }
         case "titlebar-control-action": {
           if (typeof payload.id === "string" && payload.id.length > 0) {
-            emitEvent({ type: "titlebar-control-action", id: payload.id });
+            const slotId =
+              typeof payload.slotId === "string" && payload.slotId.trim().length > 0
+                ? payload.slotId.trim()
+                : undefined;
+            emitEvent(
+              slotId !== undefined
+                ? { type: "titlebar-control-action", id: payload.id, slotId }
+                : { type: "titlebar-control-action", id: payload.id },
+            );
           }
           break;
         }
@@ -745,11 +759,23 @@ const make = Effect.gen(function* () {
     updateTitlebarControlsOverlay: Effect.fn("MacosNativeUi.updateTitlebarControlsOverlay")(
       function* (window, state) {
         yield* Effect.sync(() => {
+          const slotId = resolveTitlebarControlsSlotId(state.slotId);
+          const normalizedState: DesktopMacosTitlebarControlsOverlay = {
+            ...state,
+            slotId,
+          };
           const cached = windowOverlays.get(window) ?? {};
-          cached.titlebarControls = state;
+          const slots =
+            cached.titlebarControls ?? new Map<string, DesktopMacosTitlebarControlsOverlay>();
+          if (normalizedState.visible) {
+            slots.set(slotId, normalizedState);
+          } else {
+            slots.delete(slotId);
+          }
+          cached.titlebarControls = slots;
           windowOverlays.set(window, cached);
           sendFireAndForget(window, "update-titlebar-controls-overlay", {
-            ...state,
+            ...normalizedState,
             zoomFactor: window.isDestroyed() ? 1 : window.webContents.getZoomFactor(),
           });
         });
@@ -775,10 +801,14 @@ const make = Effect.gen(function* () {
         if (!cached) return;
         const zoomFactor = window.webContents.getZoomFactor();
         if (cached.titlebarControls !== undefined) {
-          sendFireAndForget(window, "update-titlebar-controls-overlay", {
-            ...cached.titlebarControls,
-            zoomFactor,
-          });
+          for (const [slotId, overlay] of cached.titlebarControls) {
+            if (!overlay.visible) continue;
+            sendFireAndForget(window, "update-titlebar-controls-overlay", {
+              ...overlay,
+              slotId,
+              zoomFactor,
+            });
+          }
         }
         if (cached.threadDetails !== undefined) {
           sendFireAndForget(window, "update-thread-details-overlay", {

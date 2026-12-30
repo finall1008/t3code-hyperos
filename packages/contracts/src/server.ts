@@ -1398,9 +1398,15 @@ const TelemetryStatusPush = {
   relayTracingAllowed: Schema.optionalKey(Schema.Boolean),
 };
 
+/** Sent with a settings push when a desktop-managed host's available update version changes. */
+const DesktopUpdateStatusPush = {
+  desktopUpdateAvailableVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+};
+
 export const ServerConfigSettingsUpdatedPayload = Schema.Struct({
   settings: ServerSettingsFullWire,
   ...TelemetryStatusPush,
+  ...DesktopUpdateStatusPush,
 });
 export type ServerConfigSettingsUpdatedPayload = typeof ServerConfigSettingsUpdatedPayload.Type;
 
@@ -1567,7 +1573,11 @@ export type ServerConfigStreamSettingsUpdatedEvent =
 export const ServerConfigStreamSettingsPatchedEvent = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("settingsPatched"),
-  payload: Schema.Struct({ ...ServerSettingsWirePatch.fields, ...TelemetryStatusPush }),
+  payload: Schema.Struct({
+    ...ServerSettingsWirePatch.fields,
+    ...TelemetryStatusPush,
+    ...DesktopUpdateStatusPush,
+  }),
 });
 export type ServerConfigStreamSettingsPatchedEvent =
   typeof ServerConfigStreamSettingsPatchedEvent.Type;

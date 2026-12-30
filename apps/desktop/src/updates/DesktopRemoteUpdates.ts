@@ -296,14 +296,19 @@ export const listen: Effect.Effect<
             return false;
           }
           if (next.action === "install" && behindTarget(state.downloadedVersion)) {
-            next =
-              attempts.checks === 0
-                ? { action: "check" }
-                : {
-                    action: "done",
-                    outcome: "failed",
-                    reason: `The desktop app found no build of ${request.targetVersion}.`,
-                  };
+            if (attempts.checks === 0) {
+              next = { action: "check" };
+            } else if (
+              request.channel !== undefined ||
+              state.downloadedVersion === null ||
+              compareSemverVersions(state.downloadedVersion, state.currentVersion) <= 0
+            ) {
+              next = {
+                action: "done",
+                outcome: "failed",
+                reason: `The desktop app found no build of ${request.targetVersion}.`,
+              };
+            }
           }
           switch (next.action) {
             case "wait":
@@ -375,8 +380,10 @@ export const listen: Effect.Effect<
             }
             case "done": {
               // A switch that leaves the host on its old track, or below its checked release, did
-              // not reach it; a track-only host already at the release is done.
+              // not reach it; a track-only host already at the release is done. Same-track updates
+              // trust this platform's own feed when another OS is ahead.
               const done =
+                request.channel !== undefined &&
                 request.targetVersion !== undefined &&
                 next.outcome === "up-to-date" &&
                 (crossing(state) || behindTarget(state.currentVersion))

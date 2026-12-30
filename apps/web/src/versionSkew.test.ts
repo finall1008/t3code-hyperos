@@ -1,8 +1,13 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));
 vi.mock("./branding", () => branding);
-import { manualServerUpdateCommand, resolveVersionMismatch } from "./versionSkew";
+import {
+  manualServerUpdateCommand,
+  resolveServerConfigVersionMismatch,
+  resolveVersionMismatch,
+} from "./versionSkew";
 
 const MISMATCH_HINT =
   "Version mismatch. Try syncing the client and server to the same T3 Code version.";
@@ -59,4 +64,31 @@ describe("versionSkew", () => {
       });
     },
   );
+
+  it("uses desktopUpdateAvailableVersion when reported by a desktop-managed host", () => {
+    const configWith = (serverVersion: string, desktopUpdateAvailableVersion?: string | null) => ({
+      environment: {
+        environmentId: EnvironmentId.make("win"),
+        label: "Windows",
+        platform: { os: "windows" as const, arch: "x64" as const },
+        serverVersion,
+        ...(desktopUpdateAvailableVersion === undefined ? {} : { desktopUpdateAvailableVersion }),
+        capabilities: { repositoryIdentity: true, desktopAppUpdate: true },
+      },
+    });
+
+    branding.APP_VERSION = "0.1.21";
+    expect(resolveServerConfigVersionMismatch(configWith("0.1.20", null))).toBeNull();
+    expect(resolveServerConfigVersionMismatch(configWith("0.1.20", "0.1.20"))).toBeNull();
+    expect(resolveServerConfigVersionMismatch(configWith("0.1.20", "0.1.21"))).toEqual({
+      clientVersion: "0.1.21",
+      serverVersion: "0.1.20",
+      hint: MISMATCH_HINT,
+    });
+    expect(resolveServerConfigVersionMismatch(configWith("0.1.20", undefined))).toEqual({
+      clientVersion: "0.1.21",
+      serverVersion: "0.1.20",
+      hint: MISMATCH_HINT,
+    });
+  });
 });

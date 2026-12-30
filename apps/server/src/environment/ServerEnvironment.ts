@@ -4,8 +4,11 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
 } from "@t3tools/contracts/environment";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import { findVoiceDecoder } from "@t3tools/shared/m4a";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { MAX_SOCKET_ACK_WINDOW } from "@t3tools/shared/socketFrameParts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -28,6 +31,7 @@ import { resolveServiceLauncherMode } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
 import { databaseMigrationHead } from "../persistence/databaseMigrationHead.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
@@ -89,6 +93,33 @@ function platformArch(
     default:
       return "other";
   }
+}
+
+export function resolveDesktopUpdateAvailableVersion(
+  state: DesktopUpdateState,
+  currentVersion: string,
+): string | null {
+  if (!state.enabled) return null;
+  let candidate: string | null = null;
+  if (
+    state.status === "downloaded" ||
+    (state.status === "error" && (state.errorContext === null || state.errorContext === "install"))
+  ) {
+    candidate = state.downloadedVersion;
+  } else if (state.status === "available" || state.status === "downloading") {
+    candidate = state.availableVersion;
+  }
+  const trimmed = candidate?.trim();
+  if (!trimmed) return null;
+  if (
+    parseSemver(trimmed) === null ||
+    parseSemver(currentVersion) === null ||
+    cliReleaseChannelOf(trimmed) !== cliReleaseChannelOf(currentVersion) ||
+    compareSemverVersions(trimmed, currentVersion) <= 0
+  ) {
+    return null;
+  }
+  return trimmed;
 }
 
 const makeIdentity = Effect.gen(function* () {
@@ -206,6 +237,9 @@ export const make = Effect.gen(function* () {
     { concurrency: "unbounded" },
   ).pipe(Effect.forkScoped);
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const desktopTelemetryReceiver = yield* Effect.serviceOption(
+    DesktopTelemetryReceiver.DesktopTelemetryReceiver,
+  );
   const launcher = yield* resolveServiceLauncherMode();
   const serverSelfUpdate = resolveServerSelfUpdateCapability({
     desktopManaged: serverConfig.mode === "desktop",
@@ -393,13 +427,41 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => lastEnvironmentName),
   );
 
+  const desktopUpdateAvailableVersion: Effect.Effect<string | null | undefined> = !desktopAppUpdate
+    ? Effect.undefined
+    : Option.match(desktopTelemetryReceiver, {
+        onNone: () => Effect.succeed(null),
+        onSome: (receiver) =>
+          Effect.scoped(receiver.desktopUpdates).pipe(
+            Effect.map(({ latest }) =>
+              Option.match(latest, {
+                onNone: () => null,
+                onSome: (report) =>
+                  resolveDesktopUpdateAvailableVersion(report.state, packageJson.version),
+              }),
+            ),
+          ),
+      });
+
   return ServerEnvironment.of({
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
-      const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =
-        yield* Effect.all([Fiber.join(hostMetadataFiber), runtimeFields, environmentName], {
+      const [
+        { label: machineLabel, machine },
+        { agentActivityPublishing, alwaysOn },
+        name,
+        availableVersion,
+      ] = yield* Effect.all(
+        [
+          Fiber.join(hostMetadataFiber),
+          runtimeFields,
+          environmentName,
+          desktopUpdateAvailableVersion,
+        ],
+        {
           concurrency: "unbounded",
-        });
+        },
+      );
       return {
         ...baseDescriptor,
         label: name || machineLabel,
@@ -409,6 +471,9 @@ export const make = Effect.gen(function* () {
           ...(machine === null ? {} : { machine }),
         },
         ...(alwaysOn === undefined ? {} : { alwaysOn }),
+        ...(availableVersion === undefined
+          ? {}
+          : { desktopUpdateAvailableVersion: availableVersion }),
         capabilities: { ...baseDescriptor.capabilities, agentActivityPublishing },
       };
     }),
